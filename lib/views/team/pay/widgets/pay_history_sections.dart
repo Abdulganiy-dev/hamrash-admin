@@ -138,7 +138,7 @@ class SalaryTimelineSection extends StatelessWidget {
   Widget build(BuildContext context) => AppSectionCard(
     title: 'Salary',
     trailing: AppText('Monthly, before deductions', style: _sectionMeta),
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    // padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     children: [
       Column(
         key: const ValueKey('history-salaries'),
