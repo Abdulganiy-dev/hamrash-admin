@@ -114,6 +114,10 @@ class CachedNetworkImageWidget extends StatelessWidget {
   /// Background color of the image container
   final Color? backgroundColor;
 
+  /// Decode the image at this many pixels across instead of its full size.
+  /// Set it for small images in long lists so memory stays low.
+  final int? memCacheWidth;
+
   const CachedNetworkImageWidget({
     super.key,
     required this.imageUrl,
@@ -132,6 +136,7 @@ class CachedNetworkImageWidget extends StatelessWidget {
     this.showProgressIndicator = false,
     this.progressIndicatorColor,
     this.backgroundColor,
+    this.memCacheWidth,
   });
 
   /// Default placeholder widget
@@ -201,6 +206,7 @@ class CachedNetworkImageWidget extends StatelessWidget {
       height: height,
       fit: fit,
       alignment: alignment,
+      memCacheWidth: memCacheWidth,
       httpHeaders: httpHeaders ?? const {'Accept': 'image/*'},
       cacheManager: useCustomCache ? AppImageCacheManager.instance : null,
       placeholder:

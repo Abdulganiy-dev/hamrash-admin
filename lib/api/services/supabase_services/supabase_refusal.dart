@@ -20,7 +20,8 @@ class SupabaseRefusal implements Exception {
 /// - [inUse] for a row something else still points at (23503),
 /// - [forbidden] when the person's role can't do this (42501),
 /// - [invalid] when a check constraint fails (23514),
-/// - our own functions' messages (P0001) as they are.
+/// - our own functions' and triggers' messages (P0001, and 22023 for a bad
+///   argument) as they are, e.g. "Only teaching staff can be given classes.".
 ///
 /// Anything else is rethrown for the caller's fallback message.
 Future<T> runRefusable<T>(
@@ -50,7 +51,7 @@ Future<T> runRefusable<T>(
       '23503' => inUse,
       '42501' => forbidden,
       '23514' => invalid,
-      'P0001' => error.message,
+      'P0001' || '22023' => error.message,
       _ => null,
     };
     if (message == null) rethrow;

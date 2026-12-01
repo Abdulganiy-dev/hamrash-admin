@@ -29,12 +29,23 @@ class AddStaffViewModel extends BaseViewModel {
 
   StaffJobTitleOption? jobTitle;
 
-  /// `teaching` or `non_teaching`. Starts from the job title, then the
-  /// person's own pick wins (see [_staffTypePicked]).
-  StaffTypeOption? staffType;
+  /// What they picked in the Staff type field, if anything. It wins over the
+  /// job title's default, and a later job title change leaves it alone.
+  StaffTypeOption? _pickedStaffType;
 
-  /// Once they pick a staff type, changing the job title leaves it alone.
-  bool _staffTypePicked = false;
+  /// `teaching` or `non_teaching`. A teacher is always teaching staff;
+  /// otherwise the person's own pick, else the job title's default.
+  StaffTypeOption? get staffType => staffTypeLocked
+      ? StaffTypeOption.teaching
+      : _pickedStaffType ?? jobTitle?.staffType;
+
+  /// Teachers are teaching staff, so the field is fixed while the job title
+  /// is Teacher. Changing the job title unlocks it again, back to their own
+  /// pick (or the new job title's default).
+  bool get staffTypeLocked => jobTitle == StaffJobTitleOption.teacher;
+
+  /// The line under the locked field.
+  static const staffTypeLockedReason = 'Teachers are teaching staff.';
 
   StaffGender? gender;
   DateTime? dateOfBirth;
@@ -111,14 +122,13 @@ class AddStaffViewModel extends BaseViewModel {
   /// The staff type follows the job title until the person picks one.
   void pickJobTitle(StaffJobTitleOption value) {
     jobTitle = value;
-    if (!_staffTypePicked) staffType = value.staffType;
     _error = null;
     notifyListeners();
   }
 
   void pickStaffType(StaffTypeOption value) {
-    staffType = value;
-    _staffTypePicked = true;
+    if (staffTypeLocked) return;
+    _pickedStaffType = value;
     _error = null;
     notifyListeners();
   }

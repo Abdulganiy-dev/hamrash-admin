@@ -34,6 +34,8 @@ class BankLogo extends StatelessWidget {
                 imageUrl: url,
                 width: size,
                 height: size,
+                memCacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+                    .round(),
                 placeholder: fallback,
                 errorWidget: fallback,
                 fadeInDuration: Duration.zero,

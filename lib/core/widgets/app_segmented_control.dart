@@ -9,12 +9,20 @@ import 'package:hamrash_admin/core/widgets/app_icons.dart';
 ///
 /// `value` is what the parent receives in `onChanged`. `label` is what the
 /// user sees. `icon` is rendered to the left of the label when provided.
+/// A disabled option stays visible in the disabled text colour and ignores
+/// taps; say why next to the control.
 class AppSegmentOption<T> {
-  const AppSegmentOption({required this.value, required this.label, this.icon});
+  const AppSegmentOption({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.enabled = true,
+  });
 
   final T value;
   final String label;
   final IconData? icon;
+  final bool enabled;
 }
 
 /// Two to four views of the same thing: a stone-100 track with a white thumb
@@ -93,7 +101,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
                           option: options[i],
                           selected: i == index,
                           onTap: () {
-                            if (i == index) return;
+                            if (i == index || !options[i].enabled) return;
                             HapticHelpers.vibrate(VibrationType.selection);
                             onChanged(options[i].value);
                           },
@@ -123,10 +131,15 @@ class _Segment<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? LightColors.textStrong : LightColors.textMuted;
+    final color = !option.enabled
+        ? LightColors.textDisabled
+        : selected
+        ? LightColors.textStrong
+        : LightColors.textMuted;
 
     return Semantics(
       button: true,
+      enabled: option.enabled,
       selected: selected,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

@@ -867,6 +867,133 @@ void main() {
     expect(find.byType(ChangeDetailsSheet), findsNothing);
   });
 
+  group('Teaching staff in Change details', () {
+    AppSegmentedControl<String> typeControl(WidgetTester tester) =>
+        tester.widget<AppSegmentedControl<String>>(
+          find.descendant(
+            of: find.byType(ChangeDetailsSheet),
+            matching: find.byType(AppSegmentedControl<String>),
+          ),
+        );
+
+    const reason = 'Remove their teacher role and classes first.';
+
+    testWidgets('a Teacher role turns Non-teaching off with the reason', (
+      tester,
+    ) async {
+      await pump(tester, _member(login: _login()));
+      await openChangeDetails(tester);
+
+      expect(typeControl(tester).options.map((option) => option.enabled), [
+        true,
+        false,
+      ]);
+      expect(find.text(reason), findsOneWidget);
+
+      await tester.tap(find.text('Non-teaching'));
+      await tester.pumpAndSettle();
+      expect(typeControl(tester).selected, 'teaching');
+    });
+
+    testWidgets('an invited Teacher role does too', (tester) async {
+      await pump(
+        tester,
+        _member(login: _login(status: OrganizationMemberStatus.invited)),
+      );
+      await openChangeDetails(tester);
+
+      expect(typeControl(tester).options.last.enabled, isFalse);
+      expect(find.text(reason), findsOneWidget);
+    });
+
+    testWidgets(
+      'without a Teacher role or classes Non-teaching can be picked',
+      (tester) async {
+        await pump(
+          tester,
+          _member(login: _login(role: OrganizationMemberRole.bursar)),
+        );
+        await openChangeDetails(tester);
+
+        expect(typeControl(tester).options.every((o) => o.enabled), isTrue);
+        expect(find.text(reason), findsNothing);
+
+        await tester.tap(find.text('Non-teaching'));
+        await tester.pumpAndSettle();
+        expect(typeControl(tester).selected, 'non_teaching');
+      },
+    );
+
+    testWidgets('a homeroom or subject turns it off without a Teacher role', (
+      tester,
+    ) async {
+      var saved = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ChangeDetailsSheet(
+              member: _member(
+                login: _login(role: OrganizationMemberRole.admin),
+              ),
+              privateDetails: const StaffPrivateDetails(),
+              role: OrganizationMemberRole.admin,
+              canChangeRole: false,
+              lockAdmin: false,
+              hasTeachingAssignments: true,
+              onChangeRole: (_) async => null,
+              onSave: (_) async {
+                saved = true;
+                return null;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(typeControl(tester).options.last.enabled, isFalse);
+      expect(find.text(reason), findsOneWidget);
+      expect(saved, isFalse);
+    });
+
+    testWidgets('non-teaching staff get no Teaching card to set classes', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _member(
+          staffType: 'non_teaching',
+          login: _login(role: OrganizationMemberRole.bursar),
+        ),
+      );
+
+      expect(find.widgetWithText(AppSectionHeader, 'Teaching'), findsNothing);
+      expect(find.text('Subjects · 0 this session'), findsNothing);
+    });
+  });
+
+  testWidgets('Add role Teacher says non-teaching staff will become teaching', (
+    tester,
+  ) async {
+    final member = _member(
+      staffType: 'non_teaching',
+      jobTitle: 'Admin',
+      login: _login(role: OrganizationMemberRole.admin),
+    );
+    final service = _FakeTeam(member);
+    await pump(tester, member, team: service);
+
+    await tester.tap(find.byKey(const ValueKey('access-add-role')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('role-row-teacher')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(AppPrimaryButton, 'Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Make Tunde a teacher too?'), findsOneWidget);
+    expect(find.text("They'll become teaching staff."), findsOneWidget);
+  });
+
   testWidgets('status and state of origin change and save', (tester) async {
     final member = _member(login: _login());
     final privates = StaffPrivateDetails(

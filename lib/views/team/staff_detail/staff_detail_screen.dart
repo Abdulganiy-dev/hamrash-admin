@@ -416,6 +416,8 @@ class _Content extends StatelessWidget {
         role: model.role,
         canChangeRole: model.canChangeRoleInSheet,
         lockAdmin: !model.school.canInviteAdmins,
+        holdsTeacherRole: model.holdsTeacherRole,
+        hasTeachingAssignments: model.hasTeachingAssignments,
         viewerName: _member.fullName,
         viewerRole: model.school.roles.isEmpty
             ? null

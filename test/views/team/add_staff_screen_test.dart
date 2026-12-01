@@ -144,7 +144,6 @@ void main() {
     await tester.tap(find.text('Teacher').last);
     await tester.pumpAndSettle();
 
-    expect(picker(tester, 'Staff type').enabled, isTrue);
     expect(picker(tester, 'Staff type').valueText, 'Teaching');
     expect(find.text('Choose a job title first'), findsNothing);
 
@@ -153,7 +152,30 @@ void main() {
     await tester.tap(find.text('Bursar').last);
     await tester.pumpAndSettle();
 
+    expect(picker(tester, 'Staff type').enabled, isTrue);
     expect(picker(tester, 'Staff type').valueText, 'Non-teaching');
+  });
+
+  testWidgets('a teacher locks the staff type on Teaching', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.widgetWithText(AppPickerField, 'Job title'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Teacher').last);
+    await tester.pumpAndSettle();
+
+    expect(picker(tester, 'Staff type').enabled, isFalse);
+    expect(picker(tester, 'Staff type').valueText, 'Teaching');
+    expect(find.text('Teachers are teaching staff.'), findsOneWidget);
+
+    // Another job title unlocks it again, and the reason goes.
+    await tester.tap(find.widgetWithText(AppPickerField, 'Job title'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Admin').last);
+    await tester.pumpAndSettle();
+
+    expect(picker(tester, 'Staff type').enabled, isTrue);
+    expect(find.text('Teachers are teaching staff.'), findsNothing);
   });
 
   testWidgets('a picked staff type survives a job title change', (

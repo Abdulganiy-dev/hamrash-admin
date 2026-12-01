@@ -34,7 +34,7 @@ Every employee, teaching and non-teaching. **Everyone in the school can read thi
 | `phone`, `email` | Visible to everyone in the school, so parents can contact teachers |
 | `photo_id`, `photo_url` | Cloudflare Images id (needed to replace or delete the photo) and its URL |
 | `job_title` | Free text, e.g. "Maths Teacher", "Bursar" |
-| `staff_type` | `teaching`, `non_teaching` |
+| `staff_type` | `teaching`, `non_teaching`. Anyone with the Teacher role or classes is `teaching` (migration 41, see [Teaching staff](#teaching-staff-migration-41)) |
 | `status` | `active`, `on_leave`, `exited` |
 
 The login role (teacher, bursar, principal…) is chosen when the login is issued. It is separate from `job_title`.
@@ -193,6 +193,18 @@ await supabase.rpc('set_staff_salary', params: {
   'p_staff_id': staffId, 'p_monthly_gross': 250000, 'p_effective_from': '2026-12-01',
 });
 ```
+
+### Teaching staff *(migration 41)*
+**Anyone with the Teacher role, or with classes in an open session, is teaching staff** (`staff.staff_type = 'teaching'`). Enforced by triggers, so every RPC and direct write is covered:
+
+- **Giving the Teacher role switches them to teaching, automatically.** An `organization_members` row that becomes an invited or active `teacher` (insert, or a change of role, status or `clerk_user_id`) sets the person's staff record(s) to `teaching`. "The person's" = `staff.member_id` is that row, or another row of theirs at the school (same `clerk_user_id`; `add_member_role` doesn't move `member_id`). `invite_staff` inserts the invite before linking it, so linking a teacher login to a non-teaching record (insert with `member_id`, or `member_id` changed) switches it too. Covers `invite_staff`, `add_member_role`, a role changed to teacher, a suspended teacher restored, and redeeming a teacher invite.
+- **Switching to non-teaching is refused while they still teach**: P0001 *"Remove their teacher role and classes first."* while they hold an invited or active teacher role, or are a class teacher (lead or assistant) or subject teacher in an **open** session. A suspended teacher role doesn't count.
+- **Only teaching staff can be given classes**: inserting a `class_teachers` or `teaching_assignments` row (or changing its `staff_id`) for a non-teaching record is refused with P0001 *"Only teaching staff can be given classes."* Assigning doesn't switch them; switch the staff type, or give the Teacher role, first.
+- **Scope: open sessions only** (`academic_sessions.closed_at is null`). A closed session is history (migration 19), so someone who taught last year can be made non-teaching. Head of a section (`sections.head_staff_id`) is not a class and isn't checked.
+- **The owner** is still created non-teaching on redeem. Giving them the Teacher role later switches them; assigning them a class before that is refused.
+- **Backfill**: the migration switched every non-teaching record that already held an invited/active teacher role or had an open-session class to `teaching` (the migration file starts with a read-only SELECT listing them).
+
+After giving someone the Teacher role, re-read their staff row: `staff_type` may have changed.
 
 ### `students`: profile
 | Column | Notes |

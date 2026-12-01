@@ -162,6 +162,19 @@ class StaffDetailViewModel extends BaseViewModel {
     structure: _structureOverride,
   );
 
+  /// A Teacher role that is invited or active. A suspended one doesn't count.
+  bool get holdsTeacherRole => member.logins.any(
+    (held) =>
+        held.role == OrganizationMemberRole.teacher &&
+        (held.status == OrganizationMemberStatus.invited ||
+            held.status == OrganizationMemberStatus.active),
+  );
+
+  /// A homeroom or a subject in the current session. Only read for teaching
+  /// staff, which is the only case where it matters.
+  bool get hasTeachingAssignments =>
+      _homerooms.isNotEmpty || _subjectsTaught.isNotEmpty;
+
   /// Homeroom rows, lead first.
   List<ClassTeacher> get homerooms => _homerooms;
 
@@ -218,11 +231,20 @@ class StaffDetailViewModel extends BaseViewModel {
   String get addRoleMessage =>
       'Roles add up. ${member.firstNameOnly} keeps everything they can do now.';
 
-  /// 9.43 · The three lines of what changes.
+  /// Giving the Teacher role makes a non-teaching person teaching staff.
+  bool becomesTeaching(OrganizationMemberRole role) =>
+      role == OrganizationMemberRole.teacher && member.staffType != 'teaching';
+
+  /// The one-line note on the confirm when [becomesTeaching].
+  static const becomesTeachingNote = "They'll become teaching staff.";
+
+  /// 9.43 · The lines of what changes. Adding the Teacher role to someone
+  /// who isn't teaching staff yet adds a fourth.
   List<String> addRoleBullets(OrganizationMemberRole role) => [
     'They get ${_grants(role)} in ${role.appName}',
     'They stay $heldRolesSentence',
     'No new code. Their sign-in stays the same',
+    if (becomesTeaching(role)) becomesTeachingNote,
   ];
 
   String addRoleConfirmLabel(OrganizationMemberRole role) =>
@@ -411,9 +433,13 @@ class StaffDetailViewModel extends BaseViewModel {
 
   /// "Teachers sign in to the Hamrash staff app with this code. It works
   /// until it's used or you remove the invite. Nothing is sent."
+  ///
+  /// A Teacher invite for someone who isn't teaching staff yet adds "They'll
+  /// become teaching staff."
   String inviteNoteFor(OrganizationMemberRole role) =>
       '${role.pluralLabel} sign in to ${role.appInSentence} with this code. '
-      "It works until it's used or you remove the invite. Nothing is sent.";
+      "It works until it's used or you remove the invite. Nothing is sent."
+      '${becomesTeaching(role) ? ' $becomesTeachingNote' : ''}';
 
   /// The raw 8 characters, for sharing. Empty when there's no invite.
   String get rawCode => login?.claimCode ?? '';

@@ -224,9 +224,11 @@ class _Form extends StatelessWidget {
                 value: model.staffType,
                 items: StaffTypeOption.values,
                 labelBuilder: (option) => option.label,
-                enabled: model.jobTitle != null,
+                enabled: model.jobTitle != null && !model.staffTypeLocked,
                 helperText: model.jobTitle == null
                     ? 'Choose a job title first'
+                    : model.staffTypeLocked
+                    ? AddStaffViewModel.staffTypeLockedReason
                     : null,
                 onChanged: model.pickStaffType,
               ),

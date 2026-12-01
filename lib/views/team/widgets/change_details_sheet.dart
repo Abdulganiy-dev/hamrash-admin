@@ -39,6 +39,8 @@ class ChangeDetailsSheet extends StatefulWidget {
     required this.role,
     required this.canChangeRole,
     required this.lockAdmin,
+    this.holdsTeacherRole = false,
+    this.hasTeachingAssignments = false,
     this.viewerName,
     this.viewerRole,
     required this.onChangeRole,
@@ -57,8 +59,21 @@ class ChangeDetailsSheet extends StatefulWidget {
   /// True when the viewer may not issue admin logins.
   final bool lockAdmin;
 
+  /// They hold a Teacher role (invited or active). Teachers are teaching
+  /// staff, so Non-teaching stays off until it is removed.
+  final bool holdsTeacherRole;
+
+  /// They have a homeroom or a subject this session, which also keeps them
+  /// on Teaching.
+  final bool hasTeachingAssignments;
+
   final String? viewerName;
   final OrganizationMemberRole? viewerRole;
+
+  /// The line under Staff type while Non-teaching is off. The database
+  /// refuses the switch with the same words.
+  static const nonTeachingLockedReason =
+      'Remove their teacher role and classes first.';
 
   /// Applies a picked role now; returns the database's reason on refusal.
   final Future<String?> Function(OrganizationMemberRole) onChangeRole;
@@ -81,6 +96,11 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
   late final List<String> _titleLabels;
   late String? _titleLabel;
   late String _staffType;
+
+  /// The staff type as saved. A role change in this sheet can make it
+  /// Teaching (the database does that), which is not an unsaved edit.
+  late String _savedStaffType;
+  late bool _teacherRole;
   late OrganizationMemberRole _role;
   late StaffGender? _gender;
   DateTime? _dateOfBirth;
@@ -110,6 +130,8 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
     _email = TextEditingController(text: _member.email ?? '');
     _role = widget.role;
     _staffType = _member.staffType;
+    _savedStaffType = _member.staffType;
+    _teacherRole = widget.holdsTeacherRole;
     _gender = _member.gender;
     _dateOfBirth = widget.privateDetails.dateOfBirth;
     _status = _member.status;
@@ -204,7 +226,7 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
       _gender != _member.gender ||
       _dateChanged(_dateOfBirth, widget.privateDetails.dateOfBirth) ||
       _jobTitleValue != (_member.jobTitle?.trim() ?? '') ||
-      _staffType != _member.staffType ||
+      _staffType != _savedStaffType ||
       _status != _member.status ||
       _dateChanged(_employmentDate, widget.privateDetails.employmentDate) ||
       _stateOfOrigin != _clean(widget.privateDetails.stateOfOrigin) ||
@@ -224,6 +246,9 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
       _emailProblem == null;
 
   bool get _canSave => !_saving && _changed && _valid;
+
+  /// Teachers and anyone with classes to teach are teaching staff.
+  bool get _nonTeachingLocked => _teacherRole || widget.hasTeachingAssignments;
 
   void _changedField() {
     setState(() => _error = null);
@@ -292,6 +317,13 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
       _savingRole = false;
       if (error == null) {
         _role = picked;
+        // The role is the single login's, so this is the Teacher role coming
+        // or going. Giving it makes them teaching staff.
+        _teacherRole = picked == OrganizationMemberRole.teacher;
+        if (_teacherRole) {
+          _staffType = 'teaching';
+          _savedStaffType = 'teaching';
+        }
       } else {
         _roleError = error;
       }
@@ -436,9 +468,13 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
         const _FieldLabel('Staff type'),
         const SizedBox(height: AppSpacing.sm),
         AppSegmentedControl<String>(
-          options: const [
-            AppSegmentOption(value: 'teaching', label: 'Teaching'),
-            AppSegmentOption(value: 'non_teaching', label: 'Non-teaching'),
+          options: [
+            const AppSegmentOption(value: 'teaching', label: 'Teaching'),
+            AppSegmentOption(
+              value: 'non_teaching',
+              label: 'Non-teaching',
+              enabled: !_nonTeachingLocked,
+            ),
           ],
           selected: _staffType,
           onChanged: (value) => setState(() {
@@ -446,6 +482,18 @@ class _ChangeDetailsSheetState extends State<ChangeDetailsSheet> {
             _error = null;
           }),
         ),
+        if (_nonTeachingLocked) ...[
+          const SizedBox(height: AppSpacing.sm),
+          AppText(
+            ChangeDetailsSheet.nonTeachingLockedReason,
+            key: const ValueKey('non-teaching-locked'),
+            style: AppTypography.body.copyWith(
+              fontSize: 13,
+              height: 18 / 13,
+              color: LightColors.textMuted,
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
         const _FieldLabel('Status'),
         const SizedBox(height: AppSpacing.sm),

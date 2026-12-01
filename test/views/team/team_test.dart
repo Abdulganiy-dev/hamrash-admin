@@ -737,14 +737,43 @@ void main() {
       final (model, service) = await form();
       model.firstName.text = 'Chinedu';
       model.lastName.text = 'Obi';
-      model.pickJobTitle(StaffJobTitleOption.teacher);
-      model.pickStaffType(StaffTypeOption.nonTeaching);
+      model.pickJobTitle(StaffJobTitleOption.admin);
+      model.pickStaffType(StaffTypeOption.teaching);
 
       model.pickJobTitle(StaffJobTitleOption.principal);
-      expect(model.staffType, StaffTypeOption.nonTeaching);
+      expect(model.staffType, StaffTypeOption.teaching);
 
       await model.save();
-      expect(service.createdStaffType, 'non_teaching');
+      expect(service.createdStaffType, 'teaching');
+    });
+
+    test('a teacher is locked on teaching staff', () async {
+      final (model, service) = await form();
+      model.firstName.text = 'Chinedu';
+      model.lastName.text = 'Obi';
+      model.pickJobTitle(StaffJobTitleOption.teacher);
+
+      expect(model.staffTypeLocked, isTrue);
+      model.pickStaffType(StaffTypeOption.nonTeaching);
+      expect(model.staffType, StaffTypeOption.teaching);
+
+      await model.save();
+      expect(service.createdStaffType, 'teaching');
+    });
+
+    test('leaving Teacher unlocks the type and keeps their own pick', () async {
+      final (model, _) = await form();
+      model.pickJobTitle(StaffJobTitleOption.admin);
+      model.pickStaffType(StaffTypeOption.nonTeaching);
+
+      model.pickJobTitle(StaffJobTitleOption.teacher);
+      expect(model.staffType, StaffTypeOption.teaching);
+
+      model.pickJobTitle(StaffJobTitleOption.bursar);
+      expect(model.staffTypeLocked, isFalse);
+      expect(model.staffType, StaffTypeOption.nonTeaching);
+      model.pickStaffType(StaffTypeOption.teaching);
+      expect(model.staffType, StaffTypeOption.teaching);
     });
 
     test(

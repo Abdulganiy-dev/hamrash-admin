@@ -2688,6 +2688,76 @@ window.SNIPPETS = {
     ]
    }
   },
+  "has_open_teaching": {
+   "calls": [
+    "has_open_teaching"
+   ],
+   "doc": "The staff member is a class teacher (lead or assistant) or teaches a subject in a session that isn't closed.",
+   "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+   "lines": [
+    143,
+    165
+   ],
+   "migration": 41,
+   "params": [
+    {
+     "default": null,
+     "name": "p_organization_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "boolean",
+   "security": "definer",
+   "sql": "create function private.has_open_teaching(p_organization_id uuid, p_staff_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select exists (\n    select 1\n    from public.class_teachers ct\n    join public.academic_sessions a on a.id = ct.session_id\n    where ct.organization_id = p_organization_id\n      and ct.staff_id = p_staff_id\n      and a.closed_at is null\n  ) or exists (\n    select 1\n    from public.teaching_assignments ta\n    join public.academic_sessions a on a.id = ta.session_id\n    where ta.organization_id = p_organization_id\n      and ta.staff_id = p_staff_id\n      and a.closed_at is null\n  );\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [
+     "keep_teachers_teaching"
+    ],
+    "triggers": []
+   }
+  },
+  "holds_teacher_role": {
+   "calls": [
+    "holds_teacher_role"
+   ],
+   "doc": "The person whose login is p_member_id holds an invited or active teacher role at the school: that row itself, or another of their rows (same clerk_user_id) there.",
+   "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+   "lines": [
+    122,
+    139
+   ],
+   "migration": 41,
+   "params": [
+    {
+     "default": null,
+     "name": "p_organization_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_member_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "boolean",
+   "security": "definer",
+   "sql": "create function private.holds_teacher_role(p_organization_id uuid, p_member_id uuid)\nreturns boolean\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select p_member_id is not null and exists (\n    select 1\n    from public.organization_members t\n    left join public.organization_members m on m.id = p_member_id\n    where t.organization_id = p_organization_id\n      and t.role = 'teacher'\n      and t.status in ('invited', 'active')\n      and (t.id = p_member_id\n           or (t.clerk_user_id is not null and t.clerk_user_id = m.clerk_user_id))\n  );\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [
+     "keep_teachers_teaching"
+    ],
+    "triggers": []
+   }
+  },
   "is_platform_admin": {
    "calls": [
     "is_platform_admin"
@@ -2880,6 +2950,35 @@ window.SNIPPETS = {
      {
       "name": "student_parents_single_primary",
       "table": "student_parents"
+     }
+    ]
+   }
+  },
+  "keep_teachers_teaching": {
+   "calls": [
+    "has_open_teaching",
+    "holds_teacher_role",
+    "keep_teachers_teaching"
+   ],
+   "doc": "2 (+ the linking half of 1). staff: keep teachers teaching",
+   "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+   "lines": [
+    170,
+    199
+   ],
+   "migration": 41,
+   "params": [],
+   "returns": "trigger",
+   "security": "definer",
+   "sql": "create function private.keep_teachers_teaching()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if new.staff_type = 'teaching' then\n    return new;\n  end if;\n\n  -- an explicit switch from teaching to non-teaching\n  if tg_op = 'UPDATE' and old.staff_type = 'teaching' then\n    if private.holds_teacher_role(new.organization_id, new.member_id)\n       or private.has_open_teaching(new.organization_id, new.id) then\n      raise exception 'Remove their teacher role and classes first.' using errcode = 'P0001';\n    end if;\n    return new;\n  end if;\n\n  -- a non-teaching record created with, or newly linked to, a teacher login\n  -- (invite_staff links the invite after inserting it): giving the role\n  if (tg_op = 'INSERT' or new.member_id is distinct from old.member_id)\n     and private.holds_teacher_role(new.organization_id, new.member_id) then\n    new.staff_type := 'teaching';\n  end if;\n\n  return new;\nend;\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [],
+    "triggers": [
+     {
+      "name": "staff_teacher_stays_teaching",
+      "table": "staff"
      }
     ]
    }
@@ -3819,6 +3918,37 @@ window.SNIPPETS = {
     "triggers": []
    }
   },
+  "only_teaching_staff_teach": {
+   "calls": [
+    "only_teaching_staff_teach"
+   ],
+   "doc": "3. class_teachers, teaching_assignments: only teaching staff",
+   "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+   "lines": [
+    238,
+    261
+   ],
+   "migration": 41,
+   "params": [],
+   "returns": "trigger",
+   "security": "definer",
+   "sql": "create function private.only_teaching_staff_teach()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_type public.staff_type;\nbegin\n  -- FOR SHARE: waits for (and blocks) a concurrent change to the staff row,\n  -- so a switch to non-teaching and a new class can't both go through.\n  select s.staff_type into v_type\n  from public.staff s\n  where s.organization_id = new.organization_id\n    and s.id = new.staff_id\n  for share;\n\n  if found and v_type <> 'teaching' then\n    raise exception 'Only teaching staff can be given classes.' using errcode = 'P0001';\n  end if;\n\n  return new;\nend;\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [],
+    "triggers": [
+     {
+      "name": "class_teachers_only_teaching_staff",
+      "table": "class_teachers"
+     },
+     {
+      "name": "teaching_assignments_only_teaching_staff",
+      "table": "teaching_assignments"
+     }
+    ]
+   }
+  },
   "owner_needs_staff_record": {
    "calls": [
     "owner_needs_staff_record"
@@ -4245,6 +4375,33 @@ window.SNIPPETS = {
     "policies": [],
     "private": [],
     "triggers": []
+   }
+  },
+  "teacher_role_makes_teaching": {
+   "calls": [
+    "teacher_role_makes_teaching"
+   ],
+   "doc": "1. organization_members: the Teacher role makes them teaching staff",
+   "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+   "lines": [
+    208,
+    227
+   ],
+   "migration": 41,
+   "params": [],
+   "returns": "trigger",
+   "security": "definer",
+   "sql": "create function private.teacher_role_makes_teaching()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  update public.staff s\n  set staff_type = 'teaching'\n  where s.organization_id = new.organization_id\n    and s.staff_type <> 'teaching'\n    and (s.member_id = new.id\n         or (new.clerk_user_id is not null\n             and s.member_id in (select m.id\n                                 from public.organization_members m\n                                 where m.organization_id = new.organization_id\n                                   and m.clerk_user_id = new.clerk_user_id)));\n  return null;\nend;\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [],
+    "triggers": [
+     {
+      "name": "organization_members_teacher_makes_teaching",
+      "table": "organization_members"
+     }
+    ]
    }
   }
  },
@@ -4916,6 +5073,22 @@ window.SNIPPETS = {
     },
     {
      "each_row": true,
+     "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+     "function": "only_teaching_staff_teach",
+     "function_schema": "private",
+     "lines": [
+      263,
+      265
+     ],
+     "migration": 41,
+     "name": "class_teachers_only_teaching_staff",
+     "sql": "create trigger class_teachers_only_teaching_staff\n  before insert or update of staff_id on public.class_teachers\n  for each row execute function private.only_teaching_staff_teach();",
+     "table": "class_teachers",
+     "timing": "BEFORE INSERT OR UPDATE OF staff_id",
+     "when": null
+    },
+    {
+     "each_row": true,
      "file": "supabase/migrations/20261014120000_19_close_sessions_and_protect_calendar.sql",
      "function": "refuse_if_session_closed",
      "function_schema": "private",
@@ -5387,6 +5560,22 @@ window.SNIPPETS = {
      "table": "organization_members",
      "timing": "BEFORE UPDATE",
      "when": null
+    },
+    {
+     "each_row": true,
+     "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+     "function": "teacher_role_makes_teaching",
+     "function_schema": "private",
+     "lines": [
+      229,
+      233
+     ],
+     "migration": 41,
+     "name": "organization_members_teacher_makes_teaching",
+     "sql": "create trigger organization_members_teacher_makes_teaching\n  after insert or update of role, status, clerk_user_id on public.organization_members\n  for each row\n  when (new.role = 'teacher' and new.status in ('invited', 'active'))\n  execute function private.teacher_role_makes_teaching();",
+     "table": "organization_members",
+     "timing": "AFTER INSERT OR UPDATE OF role, status, clerk_user_id",
+     "when": "new.role = 'teacher' and new.status in ('invited', 'active')"
     }
    ]
   },
@@ -6392,6 +6581,22 @@ window.SNIPPETS = {
      "sql": "create trigger staff_set_updated_at\n  before update on public.staff\n  for each row execute function private.set_updated_at();",
      "table": "staff",
      "timing": "BEFORE UPDATE",
+     "when": null
+    },
+    {
+     "each_row": true,
+     "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+     "function": "keep_teachers_teaching",
+     "function_schema": "private",
+     "lines": [
+      201,
+      203
+     ],
+     "migration": 41,
+     "name": "staff_teacher_stays_teaching",
+     "sql": "create trigger staff_teacher_stays_teaching\n  before insert or update of staff_type, member_id on public.staff\n  for each row execute function private.keep_teachers_teaching();",
+     "table": "staff",
+     "timing": "BEFORE INSERT OR UPDATE OF staff_type, member_id",
      "when": null
     }
    ]
@@ -7626,6 +7831,22 @@ window.SNIPPETS = {
    ],
    "schema": "public",
    "triggers": [
+    {
+     "each_row": true,
+     "file": "supabase/migrations/20261201130000_41_teacher_role_means_teaching.sql",
+     "function": "only_teaching_staff_teach",
+     "function_schema": "private",
+     "lines": [
+      267,
+      269
+     ],
+     "migration": 41,
+     "name": "teaching_assignments_only_teaching_staff",
+     "sql": "create trigger teaching_assignments_only_teaching_staff\n  before insert or update of staff_id on public.teaching_assignments\n  for each row execute function private.only_teaching_staff_teach();",
+     "table": "teaching_assignments",
+     "timing": "BEFORE INSERT OR UPDATE OF staff_id",
+     "when": null
+    },
     {
      "each_row": true,
      "file": "supabase/migrations/20261014120000_19_close_sessions_and_protect_calendar.sql",
