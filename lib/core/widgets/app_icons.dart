@@ -41,6 +41,7 @@ abstract final class AppIcons {
   static const flag = LucideIcons.flag;
   static const graduationCap = LucideIcons.graduationCap;
   static const hash = LucideIcons.hash;
+  static const history = LucideIcons.history;
   static const house = LucideIcons.house;
   static const image = LucideIcons.image;
   static const info = LucideIcons.info;

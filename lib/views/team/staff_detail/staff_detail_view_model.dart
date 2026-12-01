@@ -337,6 +337,17 @@ class StaffDetailViewModel extends BaseViewModel {
     return '$title · $staffTypeLabel';
   }
 
+  /// "Teacher · KCL/STF/0002": the line under their name on the pay history
+  /// (the job title or the role's name, and the staff number if there is one).
+  String get payHistoryMeta {
+    final jobTitle = member.jobTitle?.trim();
+    final title = jobTitle == null || jobTitle.isEmpty
+        ? role.teamLabel
+        : jobTitle;
+    final number = member.staffNumber?.trim();
+    return number == null || number.isEmpty ? title : '$title · $number';
+  }
+
   /// Private details are for leaders only; the page is leaders-only already,
   /// this keeps the guard next to the data.
   bool get showPersonal => school.canRunSetup;
@@ -715,6 +726,8 @@ class StaffDetailViewModel extends BaseViewModel {
   Future<void> _fetch() async {
     _staff = await _team.getStaff(staffId);
     pay?.staffName = _staff!.fullName;
+    pay?.staffMeta = payHistoryMeta;
+    pay?.staffPhotoUrl = _staff!.photoUrl;
     // The cached edit record is stale once the page data changes.
     _editRecord = null;
     prefetchEditDetails();

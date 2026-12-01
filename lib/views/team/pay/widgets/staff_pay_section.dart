@@ -16,6 +16,7 @@ import 'package:hamrash_admin/core/widgets/app_text.dart';
 import 'package:hamrash_admin/core/widgets/app_toast.dart';
 import 'package:hamrash_admin/core/widgets/button/bouncy_button.dart';
 import 'package:hamrash_admin/core/widgets/load_error_view.dart';
+import 'package:hamrash_admin/views/team/pay/staff_pay_history_screen.dart';
 import 'package:hamrash_admin/views/team/pay/staff_pay_view_model.dart';
 import 'package:hamrash_admin/views/team/pay/widgets/account_actions_sheet.dart';
 import 'package:hamrash_admin/views/team/pay/widgets/account_sheet.dart';
@@ -68,6 +69,7 @@ class StaffPaySection extends StatelessWidget {
         _SalaryCard(
           model: model,
           onTap: canEdit ? () => _setSalary(context) : null,
+          onHistory: model.hasHistory ? _openHistory : null,
         ),
         const SizedBox(height: cardGap),
         if (model.accounts.isEmpty)
@@ -100,6 +102,15 @@ class StaffPaySection extends StatelessWidget {
       ],
     );
   }
+
+  /// 9.53 · Everyone who sees the card may read the history.
+  void _openHistory() => StaffPayHistoryScreen.open(
+    pay: model.data!,
+    staffName: model.staffName,
+    staffMeta: model.staffMeta,
+    staffPhotoUrl: model.staffPhotoUrl,
+    banks: model.banks,
+  );
 
   Future<void> _setSalary(BuildContext context) async {
     final saved = await SetSalarySheet.show(context, model: model);
@@ -221,10 +232,17 @@ TextStyle get _linkStyle => AppTypography.body.copyWith(
 /// The salary: its caption (with the start date), the amount, and a chevron
 /// or "Set salary". A scheduled change shows under it.
 class _SalaryCard extends StatelessWidget {
-  const _SalaryCard({required this.model, required this.onTap});
+  const _SalaryCard({
+    required this.model,
+    required this.onTap,
+    required this.onHistory,
+  });
 
   final StaffPayViewModel model;
   final VoidCallback? onTap;
+
+  /// Null when there is no history to open.
+  final VoidCallback? onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -317,6 +335,53 @@ class _SalaryCard extends StatelessWidget {
                     color: LightColors.textBody,
                   ),
                 ),
+              ),
+            ),
+          ],
+          if (onHistory != null) ...[
+            const AppDivider(indent: 0, endIndent: 0),
+            _PayRow(
+              key: const ValueKey('pay-history'),
+              height: 52,
+              semanticLabel: 'Pay history, ${model.historySummary}',
+              onTap: onHistory,
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: AppIcon(
+                      AppIcons.history,
+                      size: 18,
+                      color: AppPalette.stone500,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.ms),
+                  AppText(
+                    'Pay history',
+                    style: AppTypography.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: AppPalette.stone600,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: AppText(
+                      model.historySummary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: AppTypography.body.copyWith(
+                        fontSize: 13,
+                        height: 18 / 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppPalette.stone500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  _chevron,
+                ],
               ),
             ),
           ],

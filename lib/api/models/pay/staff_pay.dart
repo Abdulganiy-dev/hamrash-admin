@@ -50,6 +50,42 @@ class StaffPay {
     return null;
   }
 
+  /// Every salary the staff member has had, latest start first: the history
+  /// plus the current and scheduled ones if the history left them out.
+  List<StaffSalary> get timeline {
+    final rows = [...salaryHistory];
+    final seen = {for (final row in rows) row.id};
+    var added = false;
+    for (final extra in [salary, nextSalary]) {
+      if (extra != null && seen.add(extra.id)) {
+        rows.add(extra);
+        added = true;
+      }
+    }
+    if (added) {
+      // Stable sort: rows on the same day keep the database's order.
+      final indexed = [for (final (i, row) in rows.indexed) (i, row)];
+      indexed.sort((a, b) {
+        final byDay = b.$2.effectiveFrom.compareTo(a.$2.effectiveFrom);
+        return byDay != 0 ? byDay : a.$1.compareTo(b.$1);
+      });
+      return [for (final entry in indexed) entry.$2];
+    }
+    return rows;
+  }
+
+  /// The pay history has something to show: a salary or a past account.
+  bool get hasHistory => timeline.isNotEmpty || pastAccounts.isNotEmpty;
+
+  /// "4 salaries · 2 past accounts", leaving out whichever count is zero.
+  String get historySummary => [
+    if (timeline.isNotEmpty)
+      '${timeline.length} ${timeline.length == 1 ? 'salary' : 'salaries'}',
+    if (pastAccounts.isNotEmpty)
+      '${pastAccounts.length} past '
+          '${pastAccounts.length == 1 ? 'account' : 'accounts'}',
+  ].join(' · ');
+
   /// A backup can still be added.
   bool get canAddAccount => accounts.length < maxAccounts;
 

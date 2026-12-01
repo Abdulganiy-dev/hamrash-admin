@@ -45,6 +45,11 @@ class StaffPayViewModel extends BaseViewModel {
   /// record has loaded.
   String staffName;
 
+  /// "Teacher · KCL/STF/0002" and their photo, for the pay history's person
+  /// row. Set by the page with [staffName].
+  String staffMeta = '';
+  String? staffPhotoUrl;
+
   final PayService? _payOverride;
   final BankService? _banksOverride;
 
@@ -71,8 +76,18 @@ class StaffPayViewModel extends BaseViewModel {
   StaffSalary? get salary => _data?.salary;
   StaffSalary? get nextSalary => _data?.nextSalary;
   List<PayoutAccount> get accounts => _data?.accounts ?? const [];
+
+  /// The bank list once it has loaded (empty before), for logos.
+  List<Bank> get banks => _banks;
   PayoutAccount? get primary => _data?.primary;
   PayoutAccount? get backup => _data?.backup;
+
+  /// 9.29 / 9.53 · The "Pay history" row shows once there is a salary or a
+  /// past account to read.
+  bool get hasHistory => _data?.hasHistory ?? false;
+
+  /// "4 salaries · 2 past accounts".
+  String get historySummary => _data?.historySummary ?? '';
 
   /// "Add a backup account" shows only for someone who may change pay, once
   /// there is a primary and no backup yet. Two accounts is the most there
@@ -226,7 +241,8 @@ class StaffPayViewModel extends BaseViewModel {
   Future<void> _fetch() async {
     _data = await _pay.getStaffPay(staffId);
     // Logos for the accounts on file; the card shows initials until then.
-    if (_data!.accounts.isNotEmpty && _banks.isEmpty) {
+    if ((_data!.accounts.isNotEmpty || _data!.pastAccounts.isNotEmpty) &&
+        _banks.isEmpty) {
       loadBanks().then<void>((_) {}, onError: (Object _) {});
     }
   }

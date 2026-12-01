@@ -704,15 +704,16 @@ window.SNIPPETS = {
    "calls": [
     "can_manage_pay",
     "my_org_ids",
-    "my_staff_ids"
+    "my_staff_ids",
+    "pay_person_name"
    ],
-   "doc": "get_staff_pay: one staff member's pay, for the Pay card and My pay Returns one jsonb object: { \"staff_id\":       \"\u2026\", \"can_edit\":       true | false,   -- the caller is the owner, or the bursar -- looking at someone else \"salary\":         { id, monthly_gross, effective_from, created_at, created_by } | null, -- in effect today (Africa/Lagos) \"next_salary\":    { \u2026 } | null,  -- the earliest one dated after today \"salary_history\": [ { \u2026 }, \u2026 ],  -- every row, latest effective_from first \"accounts\":       [ { id, is_primary, bank_code, bank_name, account_number, account_name, created_at, created_by, updated_at }, \u2026 ], -- on file, primary first (0, 1 or 2) \"past_accounts\":  [ { \u2026, replaces_id, ended_at, ended_by, end_reason }, \u2026 ] -- removed or changed, newest first } Security invoker: RLS reads the rows. The explicit check makes anyone who isn't the owner, the bursar or the staff member themselves get a readable 42501 instead of an empty pay card.",
-   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "doc": "get_staff_pay: one staff member's pay, for the Pay card, Pay history and My pay Returns one jsonb object: { \"staff_id\":       \"\u2026\", \"can_edit\":       true | false,   -- the caller is the owner, or the bursar -- looking at someone else \"salary\":         { id, monthly_gross, effective_from, effective_to, status, created_at, created_by, created_by_name } | null, -- in effect today (Africa/Lagos), status 'current' \"next_salary\":    { \u2026 } | null,  -- the earliest upcoming one, status 'upcoming' \"salary_history\": [ { \u2026 }, \u2026 ],  -- every row, latest effective_from first, -- newest first within a date \"accounts\":       [ { id, is_primary, bank_code, bank_name, account_number, account_name, created_at, created_by, created_by_name, updated_at }, \u2026 ], -- on file, primary first (0, 1 or 2) \"past_accounts\":  [ { \u2026, replaces_id, ended_at, ended_by, ended_by_name, end_reason }, \u2026 ] -- removed or changed, newest first } Security invoker: RLS reads the rows. The explicit check makes anyone who isn't the owner, the bursar or the staff member themselves get a readable 42501 instead of an empty pay card.",
+   "file": "supabase/migrations/20261201140000_42_staff_pay_history.sql",
    "lines": [
-    619,
-    696
+    117,
+    220
    ],
-   "migration": 40,
+   "migration": 42,
    "params": [
     {
      "default": null,
@@ -722,7 +723,7 @@ window.SNIPPETS = {
    ],
    "returns": "jsonb",
    "security": "invoker",
-   "sql": "create function public.get_staff_pay(p_staff_id uuid)\nreturns jsonb\nlanguage plpgsql\nstable\nsecurity invoker\nset search_path = ''\nas $$\ndeclare\n  v_today    date := (now() at time zone 'Africa/Lagos')::date;\n  v_org      uuid;\n  v_can_edit boolean;\n  v_is_self  boolean;\nbegin\n  select s.organization_id into v_org\n  from public.staff s\n  where s.id = p_staff_id;\n\n  v_is_self  := p_staff_id in (select private.my_staff_ids());\n  v_can_edit := v_org is not null and private.can_manage_pay(v_org);\n  if v_org is null or not (v_can_edit or v_is_self) then\n    raise exception 'Staff member not found, or you can''t see their pay' using errcode = '42501';\n  end if;\n  -- the bursar reads their own pay but only the owner changes it\n  if v_is_self and v_org not in (select private.my_org_ids(array['owner']::public.member_role[])) then\n    v_can_edit := false;\n  end if;\n\n  return jsonb_build_object(\n    'staff_id', p_staff_id,\n    'can_edit', v_can_edit,\n    'salary', (\n      select jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                'created_at', ss.created_at, 'created_by', ss.created_by)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id and ss.effective_from <= v_today\n      order by ss.effective_from desc, ss.created_at desc, ss.id desc\n      limit 1\n    ),\n    'next_salary', (\n      select jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                'created_at', ss.created_at, 'created_by', ss.created_by)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id and ss.effective_from > v_today\n      order by ss.effective_from, ss.created_at desc, ss.id desc\n      limit 1\n    ),\n    'salary_history', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                  'created_at', ss.created_at, 'created_by', ss.created_by)\n               order by ss.effective_from desc, ss.created_at desc, ss.id desc)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id\n    ), '[]'::jsonb),\n    'accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by, 'updated_at', a.updated_at)\n               order by a.is_primary desc, a.created_at)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is null\n    ), '[]'::jsonb),\n    'past_accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by, 'replaces_id', a.replaces_id,\n                                  'ended_at', a.ended_at, 'ended_by', a.ended_by, 'end_reason', a.end_reason)\n               order by a.ended_at desc, a.id)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is not null\n    ), '[]'::jsonb)\n  );\nend;\n$$;"
+   "sql": "create or replace function public.get_staff_pay(p_staff_id uuid)\nreturns jsonb\nlanguage plpgsql\nstable\nsecurity invoker\nset search_path = ''\nas $$\ndeclare\n  v_today    date := (now() at time zone 'Africa/Lagos')::date;\n  v_org      uuid;\n  v_can_edit boolean;\n  v_is_self  boolean;\n  v_history  jsonb;\nbegin\n  select s.organization_id into v_org\n  from public.staff s\n  where s.id = p_staff_id;\n\n  v_is_self  := p_staff_id in (select private.my_staff_ids());\n  v_can_edit := v_org is not null and private.can_manage_pay(v_org);\n  if v_org is null or not (v_can_edit or v_is_self) then\n    raise exception 'Staff member not found, or you can''t see their pay' using errcode = '42501';\n  end if;\n  -- the bursar reads their own pay but only the owner changes it\n  if v_is_self and v_org not in (select private.my_org_ids(array['owner']::public.member_role[])) then\n    v_can_edit := false;\n  end if;\n\n  -- every salary row with its range and status\n  with ranked as (\n    -- wins = the newest row for its effective_from (the others are superseded)\n    select ss.*,\n           row_number() over (partition by ss.effective_from\n                              order by ss.created_at desc, ss.id desc) = 1 as wins\n    from public.staff_salaries ss\n    where ss.staff_id = p_staff_id\n  ),\n  effective as (\n    select r.id,\n           lead(r.effective_from) over (order by r.effective_from) - 1 as effective_to,\n           r.effective_from = max(r.effective_from) filter (where r.effective_from <= v_today) over () as is_current\n    from ranked r\n    where r.wins\n  )\n  select coalesce(jsonb_agg(\n           jsonb_build_object(\n             'id', r.id, 'monthly_gross', r.monthly_gross,\n             'effective_from', r.effective_from, 'effective_to', e.effective_to,\n             'status', case when not r.wins                 then 'superseded'\n                            when r.effective_from > v_today then 'upcoming'\n                            when e.is_current               then 'current'\n                            else 'past' end,\n             'created_at', r.created_at, 'created_by', r.created_by,\n             'created_by_name', private.pay_person_name(p_staff_id, r.created_by))\n           order by r.effective_from desc, r.created_at desc, r.id desc), '[]'::jsonb)\n  into v_history\n  from ranked r\n  left join effective e on e.id = r.id;\n\n  return jsonb_build_object(\n    'staff_id', p_staff_id,\n    'can_edit', v_can_edit,\n    'salary', (\n      select h from jsonb_array_elements(v_history) h\n      where h ->> 'status' = 'current'\n      limit 1\n    ),\n    'next_salary', (\n      select h from jsonb_array_elements(v_history) h\n      where h ->> 'status' = 'upcoming'\n      order by (h ->> 'effective_from')::date\n      limit 1\n    ),\n    'salary_history', v_history,\n    'accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by,\n                                  'created_by_name', private.pay_person_name(p_staff_id, a.created_by),\n                                  'updated_at', a.updated_at)\n               order by a.is_primary desc, a.created_at)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is null\n    ), '[]'::jsonb),\n    'past_accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by,\n                                  'created_by_name', private.pay_person_name(p_staff_id, a.created_by),\n                                  'replaces_id', a.replaces_id,\n                                  'ended_at', a.ended_at, 'ended_by', a.ended_by,\n                                  'ended_by_name', private.pay_person_name(p_staff_id, a.ended_by),\n                                  'end_reason', a.end_reason)\n               order by a.ended_at desc, a.id)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is not null\n    ), '[]'::jsonb)\n  );\nend;\n$$;"
   },
   "grade_boundaries_for_arm": {
    "calls": [],
@@ -2204,7 +2205,8 @@ window.SNIPPETS = {
     ],
     "policies": [],
     "private": [
-     "lock_staff_for_pay"
+     "lock_staff_for_pay",
+     "pay_person_name"
     ],
     "triggers": []
    }
@@ -3722,7 +3724,8 @@ window.SNIPPETS = {
     "private": [
      "lock_staff_for_pay",
      "my_ever_taught_student_ids",
-     "my_taught_student_ids"
+     "my_taught_student_ids",
+     "pay_person_name"
     ],
     "triggers": []
    }
@@ -3979,6 +3982,43 @@ window.SNIPPETS = {
     "functions": [
      "check_claim_code",
      "redeem_claim_code"
+    ],
+    "policies": [],
+    "private": [],
+    "triggers": []
+   }
+  },
+  "pay_person_name": {
+   "calls": [
+    "can_manage_pay",
+    "my_staff_ids",
+    "pay_person_name"
+   ],
+   "doc": "Who set it: a Clerk id on a staff member's pay rows \u2192 \"First Last\"",
+   "file": "supabase/migrations/20261201140000_42_staff_pay_history.sql",
+   "lines": [
+    62,
+    90
+   ],
+   "migration": 42,
+   "params": [
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_clerk_user_id",
+     "type": "text"
+    }
+   ],
+   "returns": "text",
+   "security": "definer",
+   "sql": "create function private.pay_person_name(p_staff_id uuid, p_clerk_user_id text)\nreturns text\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select btrim(n.first_name) || ' ' || btrim(n.last_name)\n  from public.staff t\n  join public.organization_members m\n    on m.organization_id = t.organization_id\n   and m.clerk_user_id = p_clerk_user_id\n  join public.staff n\n    on n.organization_id = t.organization_id\n   and n.member_id = m.id\n  where t.id = p_staff_id\n    and p_clerk_user_id is not null\n    -- the caller may read this staff member's pay\n    and (private.can_manage_pay(t.organization_id)\n         or t.id in (select private.my_staff_ids()))\n    -- and the id is on this staff member's pay rows\n    and (exists (select 1 from public.staff_salaries ss\n                 where ss.staff_id = t.id and ss.created_by = p_clerk_user_id)\n         or exists (select 1 from public.staff_payout_accounts a\n                    where a.staff_id = t.id\n                      and (a.created_by = p_clerk_user_id or a.ended_by = p_clerk_user_id)))\n  order by (m.status = 'active') desc, n.created_at, n.id\n  limit 1;\n$$;",
+   "usedBy": {
+    "functions": [
+     "get_staff_pay"
     ],
     "policies": [],
     "private": [],

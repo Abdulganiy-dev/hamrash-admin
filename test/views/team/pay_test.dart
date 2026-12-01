@@ -485,7 +485,9 @@ void main() {
       expect(find.text('Only you and the owner see this'), findsOneWidget);
       expect(find.text('₦185,000'), findsOneWidget);
       expect(find.text('Add a backup account'), findsNothing);
-      expect(find.byIcon(AppIcons.chevronRight), findsNothing);
+      // The only chevron left is the Pay history row, which they may open.
+      expect(find.byIcon(AppIcons.chevronRight), findsOneWidget);
+      expect(find.byKey(const ValueKey('pay-history')), findsOneWidget);
 
       await tester.tap(find.text('₦185,000'));
       await tester.pumpAndSettle();
@@ -1041,7 +1043,8 @@ void main() {
       );
 
       expect(find.text('₦185,000'), findsOneWidget);
-      expect(find.byIcon(AppIcons.chevronRight), findsNothing);
+      // Only the Pay history row has a chevron: nothing else can be changed.
+      expect(find.byIcon(AppIcons.chevronRight), findsOneWidget);
       expect(find.text('Add a backup account'), findsNothing);
     });
   });

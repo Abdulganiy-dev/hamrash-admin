@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hamrash_admin/api/models/pay/bank.dart';
 import 'package:hamrash_admin/api/models/pay/payout_account.dart';
 import 'package:hamrash_admin/api/models/pay/staff_pay.dart';
+import 'package:hamrash_admin/api/models/pay/staff_salary.dart';
 import 'package:hamrash_admin/api/services/bank_services/bank_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/pay_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/supabase_refusal.dart';
@@ -115,6 +116,121 @@ void main() {
       expect(pay.salary, isNull);
       expect(pay.primary, isNull);
       expect(pay.canAddAccount, isTrue);
+    });
+
+    test('reads the status, range and names migration 42 adds', () {
+      final pay = StaffPay.fromJson({
+        'can_edit': true,
+        'salary': {
+          'id': 's2',
+          'monthly_gross': 185000,
+          'effective_from': '2026-09-01',
+          'effective_to': null,
+          'status': 'current',
+          'created_by_name': 'Amaka Okafor',
+        },
+        'salary_history': [
+          {
+            'id': 's2',
+            'monthly_gross': 185000,
+            'effective_from': '2026-09-01',
+            'effective_to': null,
+            'status': 'current',
+            'created_by_name': 'Amaka Okafor',
+          },
+          {
+            'id': 's1',
+            'monthly_gross': 160000,
+            'effective_from': '2026-01-01',
+            'effective_to': '2026-08-31',
+            'status': 'past',
+            'created_by_name': null,
+          },
+          {
+            'id': 's0',
+            'monthly_gross': 150000,
+            'effective_from': '2026-01-01',
+            'effective_to': '2026-01-01',
+            'status': 'superseded',
+          },
+        ],
+        'accounts': [
+          {..._account(), 'created_by_name': 'Tunde Adeyemi'},
+        ],
+        'past_accounts': [
+          {
+            ..._account(id: 'p1', primary: false),
+            'end_reason': 'changed',
+            'ended_at': '2026-03-03T10:00:00Z',
+            'created_by_name': 'Tunde Adeyemi',
+            'ended_by_name': 'Amaka Okafor',
+          },
+          {..._account(id: 'p2'), 'end_reason': 'removed'},
+        ],
+      });
+
+      final [current, past, corrected] = pay.salaryHistory;
+      expect(pay.salary!.status, SalaryStatus.current);
+      expect(current.effectiveTo, isNull);
+      expect(current.createdByName, 'Amaka Okafor');
+      expect(past.status, SalaryStatus.past);
+      expect(past.effectiveTo, DateTime(2026, 8, 31));
+      expect(past.createdByName, isNull);
+      expect(corrected.status, SalaryStatus.superseded);
+      expect(pay.accounts.single.createdByName, 'Tunde Adeyemi');
+
+      final [changed, removed] = pay.pastAccounts;
+      expect(changed.endReason, AccountEndReason.changed);
+      expect(changed.endedAt, DateTime.utc(2026, 3, 3, 10));
+      expect(changed.endedByName, 'Amaka Okafor');
+      expect(removed.endReason, AccountEndReason.removed);
+      expect(removed.endedByName, isNull);
+    });
+
+    test('an answer from before migration 42 still parses', () {
+      final pay = StaffPay.fromJson({
+        'can_edit': true,
+        'salary': {
+          'id': 's1',
+          'monthly_gross': 185000,
+          'effective_from': '2026-09-01',
+        },
+        'salary_history': [
+          {'id': 's1', 'monthly_gross': 185000, 'effective_from': '2026-09-01'},
+        ],
+        'accounts': [_account()],
+        'past_accounts': [
+          {..._account(id: 'p1'), 'end_reason': 'changed'},
+        ],
+      });
+
+      expect(pay.salary!.status, SalaryStatus.past);
+      expect(pay.salary!.effectiveTo, isNull);
+      expect(pay.salary!.createdByName, isNull);
+      expect(pay.pastAccounts.single.endedAt, isNull);
+      expect(pay.pastAccounts.single.endedByName, isNull);
+      expect(pay.hasHistory, isTrue);
+    });
+
+    test('an unknown status or end reason reads as quiet', () {
+      expect(SalaryStatus.fromJson('weird'), SalaryStatus.past);
+      expect(SalaryStatus.fromJson(null), SalaryStatus.past);
+      expect(AccountEndReason.fromJson('weird'), isNull);
+    });
+
+    test('history counts, singular and plural, and whether there is any', () {
+      expect(const StaffPay(canEdit: true).hasHistory, isFalse);
+      expect(const StaffPay(canEdit: true).historySummary, '');
+      final one = StaffPay.fromJson({
+        'can_edit': true,
+        'salary_history': [
+          {'id': 's', 'monthly_gross': 1, 'effective_from': '2026-01-01'},
+        ],
+        'past_accounts': [
+          {..._account(), 'end_reason': 'removed'},
+        ],
+      });
+      expect(one.historySummary, '1 salary · 1 past account');
     });
 
     test('an account masks its number and spaces it for the sheet', () {

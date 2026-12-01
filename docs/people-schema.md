@@ -180,7 +180,19 @@ Writes go only through these functions (security definer; the tables have no cli
 | `update_staff_payout_account(p_account_id, p_bank_code, p_bank_name, p_account_number, p_account_name)` | "Change": ends the row as `changed` and adds a new row with the new details in the same role. Returns the **new** row (new id) |
 | `make_staff_payout_account_primary(p_account_id)` | Swaps primary and backup in one transaction; already primary is a no-op |
 | `remove_staff_payout_account(p_account_id)` | Ends the row as `removed`. **Removing the primary while a backup is on file promotes the backup** to primary. Returns the promoted account's id, or null |
-| `get_staff_pay(p_staff_id)` | One jsonb for the Pay card and My pay: `can_edit` (false for the bursar looking at themselves), `salary`, `next_salary`, `salary_history`, `accounts` (primary first), `past_accounts`. Owner, bursar or the staff member themselves; anyone else gets `42501` |
+| `get_staff_pay(p_staff_id)` | One jsonb for the Pay card, Pay history and My pay: `can_edit` (false for the bursar looking at themselves), `salary`, `next_salary`, `salary_history`, `accounts` (primary first), `past_accounts`. Owner, bursar or the staff member themselves; anyone else gets `42501`. Ranges, status and names below *(migration 42)* |
+
+**Pay history** *(migration 42, Paper 9.53)*. `get_staff_pay` works the ranges out on read, so a back-dated salary added later shortens the range before it. Every salary object (`salary`, `next_salary`, each `salary_history` item) also carries:
+
+| Field | Notes |
+|---|---|
+| `effective_to` | Date or null: the day before the next **effective** salary's `effective_from` (effective = not superseded). Null for the latest effective one (open-ended) and for superseded rows |
+| `status` | `upcoming` (after today, Africa/Lagos), `current` (in effect today, the same row as `salary`), `past`, or `superseded`: another row with the same `effective_from` was entered later (newest `created_at`, then `id`, wins). A same-day correction, never paid; the app shows "Corrected" |
+| `created_by_name` | "First Last" of who set it, or null (the app shows "Someone") |
+
+`salary_history` stays latest `effective_from` first and newest first within a date, so a superseded row sits right after the row that replaced it. `next_salary` is the earliest `upcoming` row. Every `accounts` and `past_accounts` item carries `created_by_name`; `past_accounts` items also `ended_by_name`.
+
+Names come from the staff record of that Clerk user **at the same school** (a staff record whose `member_id` is any of their membership rows there, since `add_member_role` leaves `member_id` on the first row); a Hamrash admin, someone from another school or an unknown id gives null. The bursar and staff can't read other people's `organization_members` rows, so the lookup is `private.pay_person_name(p_staff_id, p_clerk_user_id)` (security definer). It only answers when the caller may read that staff member's pay **and** the id is a `created_by`/`ended_by` on that staff member's own pay rows, and returns nothing but the name.
 
 Refusals are readable: `42501` for a caller who isn't the owner or bursar (or another school's staff member or account) and for the bursar's own pay, `22023` for a bad amount, date, bank, account number or name, and `P0001` for a third account, a duplicate account, an account already removed or changed, or the same salary from the same date twice.
 
