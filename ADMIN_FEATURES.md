@@ -186,10 +186,11 @@ Key: **Full** = add, edit, delete · **Edit** = add and edit, no delete · **Vie
 | Subjects (subjects, which arms take them, student subjects) | Full | Full | Full¹ | Full¹ | View |
 | Grading setup (score columns, grade boundaries) | Full | Full | Full | Full | View |
 | Students and parents (records, placements, parent links) | Full | Full | Edit² | Edit² | View³ |
-| Staff records | Full | Full | Edit | Edit | View |
+| Staff records | Full | Full | Edit | Edit | View⁵ |
+| Staff pay (salary history, payout accounts) | Edit | — | — | — | Edit |
 | Results (approve, publish, report cards) | *View* | *View* | *Full* | *Edit* | *—* |
 | Finance (fee structure, invoices, payments, debtors) | *Full* | *View* | *View* | *View* | *Full* |
-| Payroll | *Full* | *—* | *—* | *—* | *Full* |
+| Payroll (runs, payslips) | *Full* | *—* | *—* | *—* | *Full* |
 | Communication (announcements) | *Full* | *Full* | *Full* | *Full* | *Fees notices only* |
 | Reports | *All* | *All but payroll* | *Academic* | *Academic* | *Finance* |
 | Invite the team | Any role but owner | Any role but owner | Principal, VP, bursar, teacher, staff | Principal, VP, bursar, teacher, staff | — |
@@ -200,6 +201,7 @@ Key: **Full** = add, edit, delete · **Edit** = add and edit, no delete · **Vie
 ² Can also move students between classes and link parents; only deleting a student or parent is owner/admin.
 ³ Bursars see parent private details (for fees) but not student private details.
 ⁴ Delete came with migration 18 (sessions and terms) and migration 21 (sections, classes and arms). For every role, removal still fails while something depends on it: a current term must be replaced first (migration 20), a section with classes stays, and an arm with students placed in it or a class teacher stays (migration 23; switch it off instead). Removing an arm also removes its subjects and teaching assignments.
+⁵ Profiles only. Since migration 40 the bursar doesn't see other staff members' private details (date of birth, address, state of origin, employment date). Staff pay is migration 40: the bursar changes everyone's pay except their own, which only the owner changes; the staff member reads their own in Hamrash Staff; Hamrash platform admins don't see it.
 
 When adding attendance, score, result or fee tables that reference terms or sessions, use `ON DELETE RESTRICT` or `NO ACTION` for those references. Historical records must prevent calendar deletion rather than disappear through `CASCADE`.
 

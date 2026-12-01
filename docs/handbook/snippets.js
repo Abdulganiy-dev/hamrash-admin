@@ -29,6 +29,49 @@ window.SNIPPETS = {
    "security": "definer",
    "sql": "create function public.add_member_role(\n  p_member_id uuid,\n  p_role      public.member_role\n)\nreturns public.organization_members\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub      text := (select auth.jwt() ->> 'sub');\n  v_staff    constant public.member_role[] := array['owner', 'admin', 'principal', 'vice_principal', 'bursar', 'teacher', 'staff']::public.member_role[];\n  v_source   public.organization_members;\n  v_existing public.organization_members;\n  v_label    text := replace(p_role::text, '_', ' ');\n  v_member   public.organization_members;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  -- \u2500\u2500 the role \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  if p_role is null then\n    raise exception 'Choose a role to add' using errcode = '22023';\n  end if;\n  if p_role = 'owner' then\n    raise exception 'The owner role can''t be added this way' using errcode = '42501';\n  end if;\n  if p_role not in ('admin', 'principal', 'vice_principal', 'bursar', 'teacher', 'staff') then\n    raise exception 'A staff member can be given admin, principal, vice principal, bursar, teacher or staff' using errcode = '22023';\n  end if;\n\n  -- \u2500\u2500 who, and the source row \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  -- Owners and admins: any of the roles above. Principals and VPs: up to their\n  -- own level (migration 17). A row in another school is \"not found\".\n  select m.* into v_source\n  from public.organization_members m\n  where m.id = p_member_id\n    and (\n      m.organization_id in (select private.my_org_ids(array['owner', 'admin']::public.member_role[]))\n      or (p_role in ('principal', 'vice_principal', 'bursar', 'teacher', 'staff')\n          and m.organization_id in (select private.my_org_ids(array['principal', 'vice_principal']::public.member_role[])))\n    )\n  for update;\n  if not found then\n    raise exception 'Member not found, or you can''t add that role at this school' using errcode = '42501';\n  end if;\n\n  if v_source.role <> all (v_staff) then\n    raise exception 'Only staff on the app can be given another staff role' using errcode = 'P0001';\n  end if;\n  if v_source.status = 'invited' or v_source.clerk_user_id is null then\n    raise exception 'This person isn''t on the app yet. They need to join with their code before they can get another role'\n      using errcode = 'P0001';\n  end if;\n  if v_source.status <> 'active' then\n    raise exception 'This person''s access is suspended. Restore their access before giving them another role'\n      using errcode = 'P0001';\n  end if;\n\n  if exists (\n    select 1\n    from public.staff s\n    join public.organization_members m on m.id = s.member_id\n    where m.organization_id = v_source.organization_id\n      and m.clerk_user_id   = v_source.clerk_user_id\n      and s.status = 'exited'\n  ) then\n    raise exception 'This staff member has left the school' using errcode = 'P0001';\n  end if;\n\n  -- \u2500\u2500 already holds it \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  select m.* into v_existing\n  from public.organization_members m\n  where m.organization_id = v_source.organization_id\n    and m.clerk_user_id   = v_source.clerk_user_id\n    and m.role            = p_role;\n  if found then\n    if v_existing.status = 'active' then\n      raise exception 'They already have the % role at this school', v_label using errcode = 'P0001';\n    end if;\n    raise exception 'They already have the % role, but it''s suspended. Restore their access instead', v_label\n      using errcode = 'P0001';\n  end if;\n\n  -- \u2500\u2500 the new membership \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  begin\n    insert into public.organization_members (organization_id, clerk_user_id, role, status, joined_at, invited_by)\n    values (v_source.organization_id, v_source.clerk_user_id, p_role, 'active', v_source.joined_at, v_sub)\n    returning * into v_member;\n  exception\n    when unique_violation then\n      raise exception 'They already have the % role at this school', v_label using errcode = 'P0001';\n  end;\n\n  return v_member;\nend;\n$$;"
   },
+  "add_staff_payout_account": {
+   "calls": [
+    "clean_payout_account",
+    "lock_staff_for_pay"
+   ],
+   "doc": "add_staff_payout_account The first account on file becomes the primary, the second the backup. Returns the new row.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    403,
+    455
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_bank_code",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_bank_name",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_number",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_name",
+     "type": "text"
+    }
+   ],
+   "returns": "public.staff_payout_accounts",
+   "security": "definer",
+   "sql": "create function public.add_staff_payout_account(\n  p_staff_id       uuid,\n  p_bank_code      text,\n  p_bank_name      text,\n  p_account_number text,\n  p_account_name   text\n)\nreturns public.staff_payout_accounts\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub     text := (select auth.jwt() ->> 'sub');\n  v_staff   public.staff;\n  v_clean   record;\n  v_on_file int;\n  v_account public.staff_payout_accounts;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  select * into v_clean from private.clean_payout_account(p_bank_code, p_bank_name, p_account_number, p_account_name);\n  v_staff := private.lock_staff_for_pay(p_staff_id);\n\n  select count(*) into v_on_file\n  from public.staff_payout_accounts a\n  where a.staff_id = p_staff_id and a.ended_at is null;\n  if v_on_file >= 2 then\n    raise exception 'They already have a primary and a backup account. Change or remove one first'\n      using errcode = 'P0001';\n  end if;\n\n  if exists (\n    select 1 from public.staff_payout_accounts a\n    where a.staff_id = p_staff_id and a.ended_at is null\n      and a.account_number = v_clean.account_number\n      and a.bank_name = v_clean.bank_name\n  ) then\n    raise exception 'That account is already on file for them' using errcode = 'P0001';\n  end if;\n\n  insert into public.staff_payout_accounts\n    (organization_id, staff_id, is_primary, bank_code, bank_name, account_number, account_name, created_by)\n  values\n    (v_staff.organization_id, p_staff_id, v_on_file = 0,\n     v_clean.bank_code, v_clean.bank_name, v_clean.account_number, v_clean.account_name, v_sub)\n  returning * into v_account;\n\n  return v_account;\nend;\n$$;"
+  },
   "apply_grade_system": {
    "calls": [
     "can_manage_academics",
@@ -657,6 +700,30 @@ window.SNIPPETS = {
    "security": "invoker",
    "sql": "create function public.create_student(\n    p_organization_id  uuid,\n    p_first_name       text,\n    p_last_name        text,\n    p_middle_name      text                  default null,\n    p_admission_number text                  default null,\n    p_gender           public.gender         default null,\n    p_admission_date   date                  default null,\n    p_photo_id         text                  default null,\n    p_photo_url        text                  default null,\n    p_status           public.student_status default 'active',\n    p_date_of_birth    date                  default null,\n    p_address          text                  default null,\n    p_state_of_origin  text                  default null,\n    p_lga              text                  default null,\n    p_blood_group      text                  default null,\n    p_genotype         text                  default null,\n    p_medical_notes    text                  default null\n  )\n  returns public.students\n  language plpgsql\n  security invoker\n  set search_path = ''\n  as $$\n  declare\n    v_student public.students;\n  begin\n    insert into public.students (organization_id, admission_number, first_name, middle_name, last_name,\n                                 gender, admission_date, photo_id, photo_url, status)\n    values (p_organization_id, p_admission_number, p_first_name, p_middle_name, p_last_name,\n            p_gender, p_admission_date, p_photo_id, p_photo_url, p_status)\n    returning * into v_student;\n  \n    -- the details row was just created by the students_create_private_details trigger\n    update public.student_private_details d\n    set date_of_birth   = p_date_of_birth,\n        address         = p_address,\n        state_of_origin = p_state_of_origin,\n        lga             = p_lga,\n        blood_group     = p_blood_group,\n        genotype        = p_genotype,\n        medical_notes   = p_medical_notes\n    where d.student_id = v_student.id;\n  \n    return v_student;\n  end;\n  $$;"
   },
+  "get_staff_pay": {
+   "calls": [
+    "can_manage_pay",
+    "my_org_ids",
+    "my_staff_ids"
+   ],
+   "doc": "get_staff_pay: one staff member's pay, for the Pay card and My pay Returns one jsonb object: { \"staff_id\":       \"\u2026\", \"can_edit\":       true | false,   -- the caller is the owner, or the bursar -- looking at someone else \"salary\":         { id, monthly_gross, effective_from, created_at, created_by } | null, -- in effect today (Africa/Lagos) \"next_salary\":    { \u2026 } | null,  -- the earliest one dated after today \"salary_history\": [ { \u2026 }, \u2026 ],  -- every row, latest effective_from first \"accounts\":       [ { id, is_primary, bank_code, bank_name, account_number, account_name, created_at, created_by, updated_at }, \u2026 ], -- on file, primary first (0, 1 or 2) \"past_accounts\":  [ { \u2026, replaces_id, ended_at, ended_by, end_reason }, \u2026 ] -- removed or changed, newest first } Security invoker: RLS reads the rows. The explicit check makes anyone who isn't the owner, the bursar or the staff member themselves get a readable 42501 instead of an empty pay card.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    619,
+    696
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "jsonb",
+   "security": "invoker",
+   "sql": "create function public.get_staff_pay(p_staff_id uuid)\nreturns jsonb\nlanguage plpgsql\nstable\nsecurity invoker\nset search_path = ''\nas $$\ndeclare\n  v_today    date := (now() at time zone 'Africa/Lagos')::date;\n  v_org      uuid;\n  v_can_edit boolean;\n  v_is_self  boolean;\nbegin\n  select s.organization_id into v_org\n  from public.staff s\n  where s.id = p_staff_id;\n\n  v_is_self  := p_staff_id in (select private.my_staff_ids());\n  v_can_edit := v_org is not null and private.can_manage_pay(v_org);\n  if v_org is null or not (v_can_edit or v_is_self) then\n    raise exception 'Staff member not found, or you can''t see their pay' using errcode = '42501';\n  end if;\n  -- the bursar reads their own pay but only the owner changes it\n  if v_is_self and v_org not in (select private.my_org_ids(array['owner']::public.member_role[])) then\n    v_can_edit := false;\n  end if;\n\n  return jsonb_build_object(\n    'staff_id', p_staff_id,\n    'can_edit', v_can_edit,\n    'salary', (\n      select jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                'created_at', ss.created_at, 'created_by', ss.created_by)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id and ss.effective_from <= v_today\n      order by ss.effective_from desc, ss.created_at desc, ss.id desc\n      limit 1\n    ),\n    'next_salary', (\n      select jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                'created_at', ss.created_at, 'created_by', ss.created_by)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id and ss.effective_from > v_today\n      order by ss.effective_from, ss.created_at desc, ss.id desc\n      limit 1\n    ),\n    'salary_history', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', ss.id, 'monthly_gross', ss.monthly_gross, 'effective_from', ss.effective_from,\n                                  'created_at', ss.created_at, 'created_by', ss.created_by)\n               order by ss.effective_from desc, ss.created_at desc, ss.id desc)\n      from public.staff_salaries ss\n      where ss.staff_id = p_staff_id\n    ), '[]'::jsonb),\n    'accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by, 'updated_at', a.updated_at)\n               order by a.is_primary desc, a.created_at)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is null\n    ), '[]'::jsonb),\n    'past_accounts', coalesce((\n      select jsonb_agg(\n               jsonb_build_object('id', a.id, 'is_primary', a.is_primary, 'bank_code', a.bank_code,\n                                  'bank_name', a.bank_name, 'account_number', a.account_number,\n                                  'account_name', a.account_name, 'created_at', a.created_at,\n                                  'created_by', a.created_by, 'replaces_id', a.replaces_id,\n                                  'ended_at', a.ended_at, 'ended_by', a.ended_by, 'end_reason', a.end_reason)\n               order by a.ended_at desc, a.id)\n      from public.staff_payout_accounts a\n      where a.staff_id = p_staff_id and a.ended_at is not null\n    ), '[]'::jsonb)\n  );\nend;\n$$;"
+  },
   "grade_boundaries_for_arm": {
    "calls": [],
    "doc": "The grade boundaries an arm uses: its section's own if it has any, otherwise the school's. Highest first.",
@@ -955,6 +1022,28 @@ window.SNIPPETS = {
    "security": "invoker",
    "sql": "create function public.list_students(\n  p_organization_id uuid,\n  p_search          text                   default null,\n  p_session_id      uuid                   default null,\n  p_section_id      uuid                   default null,\n  p_class_id        uuid                   default null,\n  p_arm_id          uuid                   default null,\n  p_subject_id      uuid                   default null,\n  p_statuses        public.student_status[] default null,\n  p_sort            text                   default 'class',\n  p_limit           int                    default 30,\n  p_cursor          text                   default null\n)\nreturns jsonb\nlanguage plpgsql\nstable\nsecurity invoker\nset search_path = ''\nas $$\ndeclare\n  v_sort     text := coalesce(nullif(trim(p_sort), ''), 'class');\n  v_limit    int  := least(greatest(coalesce(p_limit, 30), 1), 100);\n  v_search   text := nullif(lower(trim(p_search)), '');\n  v_patterns text[];\n  v_session  uuid;\n  v_cursor   jsonb;\n  v_k        jsonb;    -- the cursor's sort key\n  v_total    int;\n  v_groups   jsonb;\n  v_rows     jsonb;\n  v_next_key jsonb;\nbegin\n  if p_organization_id is null then\n    raise exception 'Choose a school to list its students' using errcode = '22023';\n  end if;\n\n  if v_sort not in ('class', 'name') then\n    raise exception 'Unknown sort \"%\". Use class or name', p_sort using errcode = '22023';\n  end if;\n\n  v_session := coalesce(\n    p_session_id,\n    (select s.id\n     from public.academic_sessions s\n     where s.organization_id = p_organization_id and s.is_current\n     limit 1)\n  );\n\n  if v_search is not null then\n    select array_agg('%' || regexp_replace(w, '([\\\\%_])', '\\\\\\1', 'g') || '%' order by i)\n    into v_patterns\n    from unnest(regexp_split_to_array(v_search, '\\s+')) with ordinality as t(w, i)\n    where w <> '';\n  end if;\n\n  if p_cursor is not null then\n    begin\n      v_cursor := convert_from(decode(p_cursor, 'base64'), 'UTF8')::jsonb;\n      if v_cursor ->> 's' is distinct from v_sort then\n        raise exception using errcode = '22023', message = 'wrong sort';\n      end if;\n      v_k := v_cursor -> 'k';\n      -- every part must be there and cast, or the cursor is refused\n      if v_sort = 'class' then\n        if jsonb_array_length(v_k) <> 9\n           or (v_k ->> 0)::int is null or (v_k ->> 1)::int is null\n           or (v_k ->> 2)::int is null or (v_k ->> 3)::uuid is null\n           or (v_k ->> 4) is null      or (v_k ->> 5)::uuid is null\n           or (v_k ->> 6) is null      or (v_k ->> 7) is null\n           or (v_k ->> 8)::uuid is null then\n          raise exception using errcode = '22023', message = 'incomplete';\n        end if;\n      else\n        if jsonb_array_length(v_k) <> 3\n           or (v_k ->> 0) is null or (v_k ->> 1) is null\n           or (v_k ->> 2)::uuid is null then\n          raise exception using errcode = '22023', message = 'incomplete';\n        end if;\n      end if;\n    exception when others then\n      raise exception 'This page cursor is not valid for this list. Load the list again from the start'\n        using errcode = '22023';\n    end;\n  end if;\n\n  with base as materialized (\n    select\n      st.id, st.first_name, st.middle_name, st.last_name, st.admission_number,\n      st.photo_url, st.status,\n      pl.arm_id,\n      a.name       as arm_name,\n      c.id         as class_id,\n      c.name       as class_name,\n      c.sort_order as class_sort,\n      sec.id       as section_id,\n      sec.sort_order as section_sort,\n      sub.id       as sub_id,\n      sub.name     as sub_name,\n      asub.is_compulsory as sub_compulsory,\n      t.id         as t_id,\n      t.first_name as t_first,\n      t.last_name  as t_last,\n      -- sort keys. Students with no arm sort after every arm.\n      case when pl.arm_id is null then 1 else 0 end                  as grp_rank,\n      coalesce(sec.sort_order, 0)                                    as sec_key,\n      coalesce(c.sort_order, 0)                                      as cls_key,\n      coalesce(c.id,        '00000000-0000-0000-0000-000000000000')  as class_key,\n      coalesce(lower(a.name), '')                                    as arm_key,\n      coalesce(pl.arm_id,   '00000000-0000-0000-0000-000000000000')  as arm_key_id,\n      lower(st.last_name)                                            as last_key,\n      lower(st.first_name)                                           as first_key\n    from public.students st\n    left join public.student_placements pl\n           on pl.organization_id = st.organization_id\n          and pl.student_id      = st.id\n          and pl.session_id      = v_session\n    left join public.class_arms a\n           on a.organization_id = pl.organization_id and a.id = pl.arm_id\n    left join public.classes c\n           on c.organization_id = a.organization_id and c.id = a.class_id\n    left join public.sections sec\n           on sec.organization_id = c.organization_id and sec.id = c.section_id\n    -- the subject, the arm's offer of it and the arm's teacher for it: each\n    -- is one row at most (primary keys), so they never repeat a student\n    left join public.subjects sub\n           on sub.organization_id = st.organization_id and sub.id = p_subject_id\n    left join public.arm_subjects asub\n           on asub.organization_id = st.organization_id\n          and asub.arm_id          = pl.arm_id\n          and asub.subject_id      = sub.id\n    left join public.teaching_assignments ta\n           on ta.organization_id = st.organization_id\n          and ta.session_id      = v_session\n          and ta.arm_id          = pl.arm_id\n          and ta.subject_id      = sub.id\n    left join public.staff t\n           on t.organization_id = ta.organization_id and t.id = ta.staff_id\n    where st.organization_id = p_organization_id\n      and (coalesce(cardinality(p_statuses), 0) = 0 or st.status = any (p_statuses))\n      and (p_section_id is null or sec.id = p_section_id)\n      and (p_class_id   is null or c.id   = p_class_id)\n      and (p_arm_id     is null or pl.arm_id = p_arm_id)\n      and (\n        p_subject_id is null\n        or (\n          asub.arm_id is not null\n          and (\n            asub.is_compulsory\n            or exists (\n              select 1\n              from public.student_subjects ss\n              where ss.organization_id = st.organization_id\n                and ss.student_id      = st.id\n                and ss.session_id      = v_session\n                and ss.subject_id      = p_subject_id\n            )\n          )\n        )\n      )\n      and (\n        v_search is null\n        or not exists (\n          select 1\n          from unnest(v_patterns) as w(pattern)\n          where lower(concat_ws(' ', st.first_name, st.middle_name, st.last_name,\n                                     st.admission_number)) not like w.pattern\n        )\n      )\n  ),\n  totals as (\n    select count(*)::int as total from base\n  ),\n  group_counts as (\n    select coalesce(jsonb_agg(jsonb_build_object('arm_id', g.arm_id, 'count', g.n)\n                              order by g.arm_id nulls last), '[]'::jsonb) as groups\n    from (select b.arm_id, count(*)::int as n from base b group by b.arm_id) g\n  ),\n  page as (\n    select b.*,\n           row_number() over (\n             order by\n               case when v_sort = 'class' then b.grp_rank   end,\n               case when v_sort = 'class' then b.sec_key    end,\n               case when v_sort = 'class' then b.cls_key    end,\n               case when v_sort = 'class' then b.class_key  end,\n               case when v_sort = 'class' then b.arm_key    end,\n               case when v_sort = 'class' then b.arm_key_id end,\n               b.last_key, b.first_key, b.id\n           ) as rn\n    from base b\n    where v_cursor is null\n       or (v_sort = 'class'\n           and (b.grp_rank, b.sec_key, b.cls_key, b.class_key, b.arm_key, b.arm_key_id,\n                b.last_key, b.first_key, b.id)\n             > ((v_k ->> 0)::int, (v_k ->> 1)::int, (v_k ->> 2)::int, (v_k ->> 3)::uuid,\n                (v_k ->> 4), (v_k ->> 5)::uuid, (v_k ->> 6), (v_k ->> 7), (v_k ->> 8)::uuid))\n       or (v_sort = 'name'\n           and (b.last_key, b.first_key, b.id)\n             > ((v_k ->> 0), (v_k ->> 1), (v_k ->> 2)::uuid))\n    order by rn\n    limit v_limit + 1\n  )\n  select\n    tt.total,\n    g.groups,\n    coalesce((\n      select jsonb_agg(\n               jsonb_build_object(\n                 'id',               p.id,\n                 'first_name',       p.first_name,\n                 'middle_name',      p.middle_name,\n                 'last_name',        p.last_name,\n                 'admission_number', p.admission_number,\n                 'photo_url',        p.photo_url,\n                 'status',           p.status,\n                 'arm', case when p.arm_id is null then null else jsonb_build_object(\n                   'id',               p.arm_id,\n                   'name',             p.arm_name,\n                   'class_id',         p.class_id,\n                   'class_name',       p.class_name,\n                   'section_id',       p.section_id,\n                   'class_sort_order', p.class_sort\n                 ) end,\n                 'subject', case when p.sub_id is null then null else jsonb_build_object(\n                   'id',            p.sub_id,\n                   'name',          p.sub_name,\n                   'is_compulsory', p.sub_compulsory,\n                   'teacher', case when p.t_id is null then null else jsonb_build_object(\n                     'id',         p.t_id,\n                     'first_name', p.t_first,\n                     'last_name',  p.t_last\n                   ) end\n                 ) end\n               ) order by p.rn)\n      from page p\n      where p.rn <= v_limit\n    ), '[]'::jsonb),\n    -- a row past the page means there is more: the cursor is the last row shown\n    (select case when v_sort = 'class'\n                 then jsonb_build_array(p.grp_rank, p.sec_key, p.cls_key, p.class_key, p.arm_key,\n                                        p.arm_key_id, p.last_key, p.first_key, p.id)\n                 else jsonb_build_array(p.last_key, p.first_key, p.id) end\n     from page p\n     where p.rn = v_limit\n       and exists (select 1 from page q where q.rn = v_limit + 1))\n  into v_total, v_groups, v_rows, v_next_key\n  from totals tt, group_counts g;\n\n  return jsonb_build_object(\n    'rows',        v_rows,\n    'next_cursor', case when v_next_key is null then null\n                        else translate(encode(convert_to(\n                               jsonb_build_object('s', v_sort, 'k', v_next_key)::text, 'UTF8'), 'base64'),\n                             E'\\n', '') end,\n    'total',       v_total,\n    'groups',      v_groups\n  );\nend;\n$$;"
   },
+  "make_staff_payout_account_primary": {
+   "calls": [
+    "lock_payout_account"
+   ],
+   "doc": "make_staff_payout_account_primary Makes the backup the primary and the primary the backup, in one transaction. Already primary: nothing changes. Returns the primary row.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    524,
+    558
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_account_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "public.staff_payout_accounts",
+   "security": "definer",
+   "sql": "create function public.make_staff_payout_account_primary(p_account_id uuid)\nreturns public.staff_payout_accounts\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub     text := (select auth.jwt() ->> 'sub');\n  v_account public.staff_payout_accounts;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  v_account := private.lock_payout_account(p_account_id);\n  if v_account.is_primary then\n    return v_account;\n  end if;\n\n  set constraints public.staff_payout_accounts_one_primary, public.staff_payout_accounts_one_backup deferred;\n\n  update public.staff_payout_accounts a\n  set is_primary = false\n  where a.staff_id = v_account.staff_id and a.ended_at is null and a.is_primary;\n\n  update public.staff_payout_accounts a\n  set is_primary = true\n  where a.id = v_account.id\n  returning * into v_account;\n\n  set constraints public.staff_payout_accounts_one_primary, public.staff_payout_accounts_one_backup immediate;\n\n  return v_account;\nend;\n$$;"
+  },
   "move_student_to_arm": {
    "calls": [],
    "doc": "",
@@ -1217,6 +1306,28 @@ window.SNIPPETS = {
    "security": "definer",
    "sql": "create function public.remove_section_grade_scale(p_organization_id uuid, p_section_id uuid)\nreturns void\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if p_organization_id is null or not private.can_manage_academics(p_organization_id) then\n    raise exception 'Only the school''s leaders can change grading' using errcode = '42501';\n  end if;\n\n  if p_section_id is null then\n    raise exception 'Choose a section. The school''s own grade scale can''t be removed' using errcode = 'P0001';\n  end if;\n\n  if not exists (\n    select 1 from public.sections s\n    where s.id = p_section_id and s.organization_id = p_organization_id\n    for key share\n  ) then\n    raise exception 'That section no longer exists; refresh and try again' using errcode = 'P0001';\n  end if;\n\n  perform private.lock_grading_set(p_organization_id, p_section_id);\n\n  delete from public.grade_boundaries gb\n  where gb.organization_id = p_organization_id\n    and gb.section_id = p_section_id;\nend;\n$$;"
   },
+  "remove_staff_payout_account": {
+   "calls": [
+    "lock_payout_account"
+   ],
+   "doc": "remove_staff_payout_account Ends the account (end_reason 'removed'); the row stays as history. Removing the primary while a backup is on file makes the backup the primary. Returns the id of the account that became primary, or null.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    566,
+    596
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_account_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "uuid",
+   "security": "definer",
+   "sql": "create function public.remove_staff_payout_account(p_account_id uuid)\nreturns uuid\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub      text := (select auth.jwt() ->> 'sub');\n  v_account  public.staff_payout_accounts;\n  v_promoted uuid;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  v_account := private.lock_payout_account(p_account_id);\n\n  update public.staff_payout_accounts a\n  set ended_at = now(), ended_by = v_sub, end_reason = 'removed'\n  where a.id = v_account.id;\n\n  if v_account.is_primary then\n    update public.staff_payout_accounts a\n    set is_primary = true\n    where a.staff_id = v_account.staff_id and a.ended_at is null and not a.is_primary\n    returning a.id into v_promoted;\n  end if;\n\n  return v_promoted;\nend;\n$$;"
+  },
   "reopen_session": {
    "calls": [
     "my_org_ids"
@@ -1475,6 +1586,38 @@ window.SNIPPETS = {
    "security": "definer",
    "sql": "create function public.set_platform_join_enabled(p_enabled boolean)\nreturns void\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\nbegin\n  if not private.is_platform_admin() then\n    raise exception 'Only Hamrash platform admins can change the team code' using errcode = '42501';\n  end if;\n\n  update private.platform_join_code c\n  set is_enabled = p_enabled,\n      changed_by = (select auth.jwt() ->> 'sub'),\n      changed_at = now()\n  where c.id;\n\n  if not found then\n    raise exception 'There is no team code yet. Create one first.' using errcode = 'P0001';\n  end if;\nend;\n$$;"
   },
+  "set_staff_salary": {
+   "calls": [
+    "lock_staff_for_pay"
+   ],
+   "doc": "set_staff_salary Adds a salary to the history; never changes an old one. Returns the new row.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    339,
+    396
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_monthly_gross",
+     "type": "numeric"
+    },
+    {
+     "default": null,
+     "name": "p_effective_from",
+     "type": "date"
+    }
+   ],
+   "returns": "public.staff_salaries",
+   "security": "definer",
+   "sql": "create function public.set_staff_salary(\n  p_staff_id       uuid,\n  p_monthly_gross  numeric,\n  p_effective_from date\n)\nreturns public.staff_salaries\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub    text := (select auth.jwt() ->> 'sub');\n  v_today  date := (now() at time zone 'Africa/Lagos')::date;\n  v_staff  public.staff;\n  v_salary public.staff_salaries;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  if p_monthly_gross is null or p_monthly_gross <= 0 then\n    raise exception 'Enter a monthly salary above \u20a60' using errcode = '22023';\n  end if;\n  if p_monthly_gross <> round(p_monthly_gross, 2) then\n    raise exception 'The salary can have at most two decimal places (kobo)' using errcode = '22023';\n  end if;\n  if p_monthly_gross >= 1000000000 then\n    raise exception 'That salary is too large. Check the amount' using errcode = '22023';\n  end if;\n  if p_effective_from is null then\n    raise exception 'Choose the date the salary starts' using errcode = '22023';\n  end if;\n  if p_effective_from > v_today + 366 then\n    raise exception 'Choose a start date within the next year' using errcode = '22023';\n  end if;\n\n  v_staff := private.lock_staff_for_pay(p_staff_id);\n\n  if exists (\n    select 1 from public.staff_salaries ss\n    where ss.staff_id = p_staff_id\n      and ss.effective_from = p_effective_from\n      and ss.monthly_gross = p_monthly_gross\n      and ss.created_at = (\n        select max(x.created_at) from public.staff_salaries x\n        where x.staff_id = p_staff_id and x.effective_from = p_effective_from\n      )\n  ) then\n    raise exception 'That is already their salary from that date' using errcode = 'P0001';\n  end if;\n\n  insert into public.staff_salaries (organization_id, staff_id, monthly_gross, effective_from, created_by)\n  values (v_staff.organization_id, p_staff_id, p_monthly_gross, p_effective_from, v_sub)\n  returning * into v_salary;\n\n  return v_salary;\nend;\n$$;"
+  },
   "update_parent": {
    "calls": [],
    "doc": "Edit parent: every argument required; null clears a field (leaders only).",
@@ -1664,6 +1807,49 @@ window.SNIPPETS = {
    "returns": "public.staff",
    "security": "invoker",
    "sql": "create function public.update_staff(\n  p_staff_id        uuid,\n  p_first_name      text,\n  p_last_name       text,\n  p_middle_name     text,\n  p_staff_number    text,\n  p_gender          public.gender,\n  p_phone           text,\n  p_email           text,\n  p_photo_id        text,\n  p_photo_url       text,\n  p_job_title       text,\n  p_staff_type      public.staff_type,\n  p_status          public.staff_status,\n  p_date_of_birth   date,\n  p_address         text,\n  p_state_of_origin text,\n  p_employment_date date,\n  p_residence_state text,\n  p_residence_lga   text\n)\nreturns public.staff\nlanguage plpgsql\nsecurity invoker\nset search_path = ''\nas $$\ndeclare\n  v_staff public.staff;\nbegin\n  update public.staff s\n  set staff_number = coalesce(nullif(trim(p_staff_number), ''), s.staff_number),\n      first_name   = p_first_name,\n      middle_name  = p_middle_name,\n      last_name    = p_last_name,\n      gender       = p_gender,\n      phone        = p_phone,\n      email        = p_email,\n      photo_id     = p_photo_id,\n      photo_url    = p_photo_url,\n      job_title    = p_job_title,\n      staff_type   = p_staff_type,\n      status       = p_status\n  where s.id = p_staff_id\n  returning s.* into v_staff;\n\n  if not found then\n    raise exception 'Staff record not found, or you can''t edit it' using errcode = '42501';\n  end if;\n\n  update public.staff_private_details d\n  set date_of_birth   = p_date_of_birth,\n      address         = p_address,\n      state_of_origin = p_state_of_origin,\n      employment_date = p_employment_date,\n      residence_state = p_residence_state,\n      residence_lga   = p_residence_lga\n  where d.staff_id = p_staff_id;\n\n  return v_staff;\nend;\n$$;"
+  },
+  "update_staff_payout_account": {
+   "calls": [
+    "clean_payout_account",
+    "lock_payout_account"
+   ],
+   "doc": "update_staff_payout_account (\"Change\") Ends the account (end_reason 'changed') and puts a new row with the new details in its place, same primary/backup role, replaces_id = the old row. Returns the new row, or the same row when nothing changed.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    463,
+    517
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_account_id",
+     "type": "uuid"
+    },
+    {
+     "default": null,
+     "name": "p_bank_code",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_bank_name",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_number",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_name",
+     "type": "text"
+    }
+   ],
+   "returns": "public.staff_payout_accounts",
+   "security": "definer",
+   "sql": "create function public.update_staff_payout_account(\n  p_account_id     uuid,\n  p_bank_code      text,\n  p_bank_name      text,\n  p_account_number text,\n  p_account_name   text\n)\nreturns public.staff_payout_accounts\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $$\ndeclare\n  v_sub     text := (select auth.jwt() ->> 'sub');\n  v_clean   record;\n  v_old     public.staff_payout_accounts;\n  v_account public.staff_payout_accounts;\nbegin\n  if v_sub is null or v_sub = '' then\n    raise exception 'Not authenticated' using errcode = '28000';\n  end if;\n\n  select * into v_clean from private.clean_payout_account(p_bank_code, p_bank_name, p_account_number, p_account_name);\n  v_old := private.lock_payout_account(p_account_id);\n\n  if v_old.bank_code is not distinct from v_clean.bank_code\n     and v_old.bank_name = v_clean.bank_name\n     and v_old.account_number = v_clean.account_number\n     and v_old.account_name = v_clean.account_name then\n    return v_old;\n  end if;\n\n  if exists (\n    select 1 from public.staff_payout_accounts a\n    where a.staff_id = v_old.staff_id and a.ended_at is null and a.id <> v_old.id\n      and a.account_number = v_clean.account_number\n      and a.bank_name = v_clean.bank_name\n  ) then\n    raise exception 'That account is already on file for them' using errcode = 'P0001';\n  end if;\n\n  update public.staff_payout_accounts a\n  set ended_at = now(), ended_by = v_sub, end_reason = 'changed'\n  where a.id = v_old.id;\n\n  insert into public.staff_payout_accounts\n    (organization_id, staff_id, is_primary, bank_code, bank_name, account_number, account_name, replaces_id, created_by)\n  values\n    (v_old.organization_id, v_old.staff_id, v_old.is_primary,\n     v_clean.bank_code, v_clean.bank_name, v_clean.account_number, v_clean.account_name, v_old.id, v_sub)\n  returning * into v_account;\n\n  return v_account;\nend;\n$$;"
   },
   "update_student": {
    "calls": [],
@@ -1990,6 +2176,39 @@ window.SNIPPETS = {
     "triggers": []
    }
   },
+  "can_manage_pay": {
+   "calls": [
+    "can_manage_pay",
+    "my_org_ids"
+   ],
+   "doc": "The caller is an active owner or bursar of the school (roles add up, so a principal who is also the bursar counts).",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    73,
+    82
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_organization_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "boolean",
+   "security": "invoker",
+   "sql": "create function private.can_manage_pay(p_organization_id uuid)\nreturns boolean\nlanguage sql\nstable\nset search_path = ''\nas $$\n  select p_organization_id in (\n    select private.my_org_ids(array['owner', 'bursar']::public.member_role[])\n  );\n$$;",
+   "usedBy": {
+    "functions": [
+     "get_staff_pay"
+    ],
+    "policies": [],
+    "private": [
+     "lock_staff_for_pay"
+    ],
+    "triggers": []
+   }
+  },
   "check_grade_scale": {
    "calls": [
     "check_grade_scale",
@@ -2014,6 +2233,33 @@ window.SNIPPETS = {
      {
       "name": "grade_boundaries_check_scale",
       "table": "grade_boundaries"
+     }
+    ]
+   }
+  },
+  "check_payout_has_primary": {
+   "calls": [
+    "check_payout_has_primary"
+   ],
+   "doc": "Deferred check: a staff member with a backup on file also has a primary. Runs at commit, so remove (which ends the primary, then promotes the backup) passes. The RPCs never leave a lone backup; this is the second layer.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    164,
+    181
+   ],
+   "migration": 40,
+   "params": [],
+   "returns": "trigger",
+   "security": "invoker",
+   "sql": "create function private.check_payout_has_primary()\nreturns trigger\nlanguage plpgsql\nset search_path = ''\nas $$\nbegin\n  if exists (\n    select 1 from public.staff_payout_accounts a\n    where a.staff_id = new.staff_id and a.ended_at is null and not a.is_primary\n  ) and not exists (\n    select 1 from public.staff_payout_accounts a\n    where a.staff_id = new.staff_id and a.ended_at is null and a.is_primary\n  ) then\n    raise exception 'A backup account needs a primary account' using errcode = 'P0001';\n  end if;\n  return null;\nend;\n$$;",
+   "usedBy": {
+    "functions": [],
+    "policies": [],
+    "private": [],
+    "triggers": [
+     {
+      "name": "staff_payout_accounts_need_primary",
+      "table": "staff_payout_accounts"
      }
     ]
    }
@@ -2097,6 +2343,72 @@ window.SNIPPETS = {
       "table": "academic_terms"
      }
     ]
+   }
+  },
+  "clean_payout_account": {
+   "calls": [
+    "clean_payout_account"
+   ],
+   "doc": "Cleans and checks a payout account's fields: trims the bank name and code, drops spaces and dashes from the account number, collapses spaces in the account name. Raises 22023 with a readable message for anything missing.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    255,
+    294
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_bank_code",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_bank_name",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_number",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "p_account_name",
+     "type": "text"
+    },
+    {
+     "default": null,
+     "name": "out",
+     "type": "bank_code text"
+    },
+    {
+     "default": null,
+     "name": "out",
+     "type": "bank_name text"
+    },
+    {
+     "default": null,
+     "name": "out",
+     "type": "account_number text"
+    },
+    {
+     "default": null,
+     "name": "out",
+     "type": "account_name text"
+    }
+   ],
+   "returns": "",
+   "security": "invoker",
+   "sql": "create function private.clean_payout_account(\n  p_bank_code      text,\n  p_bank_name      text,\n  p_account_number text,\n  p_account_name   text,\n  out bank_code      text,\n  out bank_name      text,\n  out account_number text,\n  out account_name   text\n)\nlanguage plpgsql\nimmutable\nset search_path = ''\nas $$\nbegin\n  bank_code      := nullif(btrim(p_bank_code), '');\n  bank_name      := nullif(btrim(p_bank_name), '');\n  account_number := regexp_replace(coalesce(p_account_number, ''), '[\\s-]', '', 'g');\n  account_name   := nullif(regexp_replace(btrim(coalesce(p_account_name, '')), '\\s+', ' ', 'g'), '');\n\n  if bank_name is null then\n    raise exception 'Choose the bank' using errcode = '22023';\n  end if;\n  if length(bank_name) > 100 then\n    raise exception 'The bank name is too long' using errcode = '22023';\n  end if;\n  if bank_code is not null and bank_code !~ '^[A-Za-z0-9]{3,12}$' then\n    raise exception 'That bank code isn''t valid. Choose the bank from the list again' using errcode = '22023';\n  end if;\n  if account_number !~ '^[0-9]{10}$' then\n    raise exception 'Enter the 10-digit account number' using errcode = '22023';\n  end if;\n  if account_name is null then\n    raise exception 'Enter the account name as it is on the account' using errcode = '22023';\n  end if;\n  if length(account_name) > 100 then\n    raise exception 'The account name is too long' using errcode = '22023';\n  end if;\nend;\n$$;",
+   "usedBy": {
+    "functions": [
+     "add_staff_payout_account",
+     "update_staff_payout_account"
+    ],
+    "policies": [],
+    "private": [],
+    "triggers": []
    }
   },
   "create_parent_private_details": {
@@ -2469,7 +2781,7 @@ window.SNIPPETS = {
       "table": "student_placements"
      },
      {
-      "name": "staff_private_details: leaders, bursars, self and platform admins can read",
+      "name": "staff_private_details: leaders, self and platform admins can read",
       "table": "staff_private_details"
      },
      {
@@ -2634,6 +2946,75 @@ window.SNIPPETS = {
     ],
     "policies": [],
     "private": [],
+    "triggers": []
+   }
+  },
+  "lock_payout_account": {
+   "calls": [
+    "lock_payout_account",
+    "lock_staff_for_pay"
+   ],
+   "doc": "An account on file, with its staff member locked and the caller checked. 42501 when it doesn't exist or isn't the caller's to change; P0001 when it was already removed or changed.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    299,
+    333
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_account_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "public.staff_payout_accounts",
+   "security": "invoker",
+   "sql": "create function private.lock_payout_account(p_account_id uuid)\nreturns public.staff_payout_accounts\nlanguage plpgsql\nset search_path = ''\nas $$\ndeclare\n  v_staff_id uuid;\n  v_account  public.staff_payout_accounts;\nbegin\n  select a.staff_id into v_staff_id\n  from public.staff_payout_accounts a\n  where a.id = p_account_id;\n  if not found then\n    raise exception 'Account not found, or you can''t change their pay' using errcode = '42501';\n  end if;\n\n  begin\n    perform private.lock_staff_for_pay(v_staff_id);\n  exception when insufficient_privilege then\n    if sqlerrm = 'The owner sets your own pay.' then\n      raise;\n    end if;\n    raise exception 'Account not found, or you can''t change their pay' using errcode = '42501';\n  end;\n\n  select a.* into v_account\n  from public.staff_payout_accounts a\n  where a.id = p_account_id\n  for update;\n  if v_account.ended_at is not null then\n    raise exception 'This account was already removed or changed. Refresh and try again' using errcode = 'P0001';\n  end if;\n  return v_account;\nend;\n$$;",
+   "usedBy": {
+    "functions": [
+     "make_staff_payout_account_primary",
+     "remove_staff_payout_account",
+     "update_staff_payout_account"
+    ],
+    "policies": [],
+    "private": [],
+    "triggers": []
+   }
+  },
+  "lock_staff_for_pay": {
+   "calls": [
+    "can_manage_pay",
+    "lock_staff_for_pay",
+    "my_org_ids",
+    "my_staff_ids"
+   ],
+   "doc": "The staff member whose pay is being changed, locked so two changes to the same person's pay run one after the other. Refuses (42501) when the caller isn't the owner or bursar of their school, or the record doesn't exist, and when a bursar (who isn't also the owner) tries to change their own pay.",
+   "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+   "lines": [
+    229,
+    250
+   ],
+   "migration": 40,
+   "params": [
+    {
+     "default": null,
+     "name": "p_staff_id",
+     "type": "uuid"
+    }
+   ],
+   "returns": "public.staff",
+   "security": "invoker",
+   "sql": "create function private.lock_staff_for_pay(p_staff_id uuid)\nreturns public.staff\nlanguage plpgsql\nset search_path = ''\nas $$\ndeclare\n  v_staff public.staff;\nbegin\n  select s.* into v_staff\n  from public.staff s\n  where s.id = p_staff_id\n  for no key update;\n  if not found or not private.can_manage_pay(v_staff.organization_id) then\n    raise exception 'Staff member not found, or you can''t change their pay' using errcode = '42501';\n  end if;\n  if v_staff.id in (select private.my_staff_ids())\n     and v_staff.organization_id not in (select private.my_org_ids(array['owner']::public.member_role[])) then\n    raise exception 'The owner sets your own pay.' using errcode = '42501';\n  end if;\n  return v_staff;\nend;\n$$;",
+   "usedBy": {
+    "functions": [
+     "add_staff_payout_account",
+     "set_staff_salary"
+    ],
+    "policies": [],
+    "private": [
+     "lock_payout_account"
+    ],
     "triggers": []
    }
   },
@@ -2846,6 +3227,7 @@ window.SNIPPETS = {
     "functions": [
      "add_member_role",
      "arm_subject_usage",
+     "get_staff_pay",
      "register_student",
      "reopen_session",
      "session_usage"
@@ -3052,7 +3434,7 @@ window.SNIPPETS = {
       "table": "staff_private_details"
      },
      {
-      "name": "staff_private_details: leaders, bursars, self and platform admins can read",
+      "name": "staff_private_details: leaders, self and platform admins can read",
       "table": "staff_private_details"
      },
      {
@@ -3150,12 +3532,22 @@ window.SNIPPETS = {
      {
       "name": "grade_boundaries: members and platform admins can read",
       "table": "grade_boundaries"
+     },
+     {
+      "name": "staff_salaries: owner, bursar and the staff member can read",
+      "table": "staff_salaries"
+     },
+     {
+      "name": "staff_payout_accounts: owner, bursar and the staff member can read",
+      "table": "staff_payout_accounts"
      }
     ],
     "private": [
      "can_issue_login_for",
      "can_issue_logins",
-     "can_manage_academics"
+     "can_manage_academics",
+     "can_manage_pay",
+     "lock_staff_for_pay"
     ],
     "triggers": []
    }
@@ -3211,14 +3603,25 @@ window.SNIPPETS = {
    "security": "definer",
    "sql": "create function private.my_staff_ids()\nreturns setof uuid\nlanguage sql\nstable\nsecurity definer\nset search_path = ''\nas $$\n  select s.id\n  from public.staff s\n  where s.member_id in (select private.my_member_ids());\n$$;",
    "usedBy": {
-    "functions": [],
+    "functions": [
+     "get_staff_pay"
+    ],
     "policies": [
      {
-      "name": "staff_private_details: leaders, bursars, self and platform admins can read",
+      "name": "staff_private_details: leaders, self and platform admins can read",
       "table": "staff_private_details"
+     },
+     {
+      "name": "staff_salaries: owner, bursar and the staff member can read",
+      "table": "staff_salaries"
+     },
+     {
+      "name": "staff_payout_accounts: owner, bursar and the staff member can read",
+      "table": "staff_payout_accounts"
      }
     ],
     "private": [
+     "lock_staff_for_pay",
      "my_ever_taught_student_ids",
      "my_taught_student_ids"
     ],
@@ -3784,6 +4187,10 @@ window.SNIPPETS = {
      {
       "name": "grade_boundaries_set_updated_at",
       "table": "grade_boundaries"
+     },
+     {
+      "name": "staff_payout_accounts_set_updated_at",
+      "table": "staff_payout_accounts"
      }
     ]
    }
@@ -5989,6 +6396,139 @@ window.SNIPPETS = {
     }
    ]
   },
+  "staff_payout_accounts": {
+   "alters": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid primary key default gen_random_uuid()"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid not null references public.organizations (id) on delete restrict"
+    },
+    {
+     "name": "staff_id",
+     "type": "uuid not null"
+    },
+    {
+     "name": "is_primary",
+     "type": "boolean not null"
+    },
+    {
+     "name": "bank_code",
+     "type": "text"
+    },
+    {
+     "name": "bank_name",
+     "type": "text not null"
+    },
+    {
+     "name": "account_number",
+     "type": "text not null"
+    },
+    {
+     "name": "account_name",
+     "type": "text not null"
+    },
+    {
+     "name": "replaces_id",
+     "type": "uuid references public.staff_payout_accounts (id) on delete set null"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz not null default now()"
+    },
+    {
+     "name": "created_by",
+     "type": "text not null"
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamptz not null default now()"
+    },
+    {
+     "name": "ended_at",
+     "type": "timestamptz"
+    },
+    {
+     "name": "ended_by",
+     "type": "text"
+    },
+    {
+     "name": "end_reason",
+     "type": "text"
+    }
+   ],
+   "constraints": [
+    "constraint staff_payout_accounts_staff_fkey foreign key (organization_id, staff_id) references public.staff (organization_id, id) on delete cascade",
+    "constraint staff_payout_accounts_account_number_nuban check (account_number ~ '^[0-9]{10}$')",
+    "constraint staff_payout_accounts_bank_code_format check (bank_code is null or bank_code ~ '^[A-Za-z0-9]{3,12}$')",
+    "constraint staff_payout_accounts_bank_name_not_blank check (length(btrim(bank_name)) between 1 and 100)",
+    "constraint staff_payout_accounts_account_name_not_blank check (length(btrim(account_name)) between 1 and 100)",
+    "constraint staff_payout_accounts_end_reason check ( (ended_at is null and ended_by is null and end_reason is null) or (ended_at is not null and end_reason in ('removed', 'changed')) )",
+    "constraint staff_payout_accounts_one_primary exclude using btree (staff_id with =) where (ended_at is null and is_primary) deferrable initially immediate",
+    "constraint staff_payout_accounts_one_backup exclude using btree (staff_id with =) where (ended_at is null and not is_primary) deferrable initially immediate"
+   ],
+   "create": {
+    "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+    "lines": [
+     112,
+     147
+    ],
+    "migration": 40,
+    "sql": "create table public.staff_payout_accounts (\n  id              uuid primary key default gen_random_uuid(),\n  organization_id uuid not null references public.organizations (id) on delete restrict,\n  staff_id        uuid not null,\n  is_primary      boolean not null,\n  bank_code       text,                      -- CBN/NIP code from the app's bank list\n  bank_name       text not null,\n  account_number  text not null,             -- 10-digit NUBAN\n  account_name    text not null,             -- typed by hand\n  replaces_id     uuid references public.staff_payout_accounts (id) on delete set null,\n  created_at      timestamptz not null default now(),\n  created_by      text not null,\n  updated_at      timestamptz not null default now(),\n  ended_at        timestamptz,               -- null = on file\n  ended_by        text,\n  end_reason      text,\n  constraint staff_payout_accounts_staff_fkey foreign key (organization_id, staff_id)\n    references public.staff (organization_id, id) on delete cascade,\n  constraint staff_payout_accounts_account_number_nuban check (account_number ~ '^[0-9]{10}$'),\n  constraint staff_payout_accounts_bank_code_format check (bank_code is null or bank_code ~ '^[A-Za-z0-9]{3,12}$'),\n  constraint staff_payout_accounts_bank_name_not_blank check (length(btrim(bank_name)) between 1 and 100),\n  constraint staff_payout_accounts_account_name_not_blank check (length(btrim(account_name)) between 1 and 100),\n  constraint staff_payout_accounts_end_reason check (\n    (ended_at is null and ended_by is null and end_reason is null)\n    or (ended_at is not null and end_reason in ('removed', 'changed'))\n  ),\n  -- one primary and one backup on file per staff member. Exclusion rather\n  -- than partial unique indexes so they can be deferred while make primary\n  -- swaps the two rows.\n  constraint staff_payout_accounts_one_primary\n    exclude using btree (staff_id with =) where (ended_at is null and is_primary)\n    deferrable initially immediate,\n  constraint staff_payout_accounts_one_backup\n    exclude using btree (staff_id with =) where (ended_at is null and not is_primary)\n    deferrable initially immediate\n);"
+   },
+   "policies": [
+    {
+     "alters": [],
+     "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+     "lines": [
+      199,
+      204
+     ],
+     "migration": 40,
+     "name": "staff_payout_accounts: owner, bursar and the staff member can read",
+     "sql": "create policy \"staff_payout_accounts: owner, bursar and the staff member can read\"\n  on public.staff_payout_accounts for select to authenticated\n  using (\n    organization_id in (select private.my_org_ids(array['owner', 'bursar']::public.member_role[]))\n    or staff_id in (select private.my_staff_ids())\n  );",
+     "table": "staff_payout_accounts"
+    }
+   ],
+   "schema": "public",
+   "triggers": [
+    {
+     "each_row": true,
+     "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+     "function": "check_payout_has_primary",
+     "function_schema": "private",
+     "lines": [
+      183,
+      186
+     ],
+     "migration": 40,
+     "name": "staff_payout_accounts_need_primary",
+     "sql": "create constraint trigger staff_payout_accounts_need_primary\n  after insert or update on public.staff_payout_accounts\n  deferrable initially deferred\n  for each row execute function private.check_payout_has_primary();",
+     "table": "staff_payout_accounts",
+     "timing": "AFTER INSERT OR UPDATE",
+     "when": null
+    },
+    {
+     "each_row": true,
+     "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+     "function": "set_updated_at",
+     "function_schema": "private",
+     "lines": [
+      154,
+      156
+     ],
+     "migration": 40,
+     "name": "staff_payout_accounts_set_updated_at",
+     "sql": "create trigger staff_payout_accounts_set_updated_at\n  before update on public.staff_payout_accounts\n  for each row execute function private.set_updated_at();",
+     "table": "staff_payout_accounts",
+     "timing": "BEFORE UPDATE",
+     "when": null
+    }
+   ]
+  },
   "staff_private_details": {
    "alters": [],
    "columns": [
@@ -6061,14 +6601,25 @@ window.SNIPPETS = {
      "table": "staff_private_details"
     },
     {
-     "alters": [],
+     "alters": [
+      {
+       "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+       "lines": [
+        213,
+        219
+       ],
+       "migration": 40,
+       "sql": "alter policy \"staff_private_details: leaders, self and platform admins can read\"\n  on public.staff_private_details\n  using (\n    organization_id in (select private.my_org_ids(array['owner', 'admin', 'principal', 'vice_principal']::public.member_role[]))\n    or staff_id in (select private.my_staff_ids())\n    or (select private.is_platform_admin())\n  );"
+      }
+     ],
      "file": "supabase/migrations/20261011130000_05_split_staff_private_details.sql",
      "lines": [
       93,
       99
      ],
      "migration": 5,
-     "name": "staff_private_details: leaders, bursars, self and platform admins can read",
+     "name": "staff_private_details: leaders, self and platform admins can read",
+     "renamed_in": 40,
      "sql": "create policy \"staff_private_details: leaders, bursars, self and platform admins can read\"\n  on public.staff_private_details for select to authenticated\n  using (\n    organization_id in (select private.my_org_ids(array['owner', 'admin', 'principal', 'vice_principal', 'bursar']::public.member_role[]))\n    or staff_id in (select private.my_staff_ids())\n    or (select private.is_platform_admin())\n  );",
      "table": "staff_private_details"
     }
@@ -6092,6 +6643,68 @@ window.SNIPPETS = {
      "when": null
     }
    ]
+  },
+  "staff_salaries": {
+   "alters": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "uuid primary key default gen_random_uuid()"
+    },
+    {
+     "name": "organization_id",
+     "type": "uuid not null references public.organizations (id) on delete restrict"
+    },
+    {
+     "name": "staff_id",
+     "type": "uuid not null"
+    },
+    {
+     "name": "monthly_gross",
+     "type": "numeric(14, 2) not null"
+    },
+    {
+     "name": "effective_from",
+     "type": "date not null"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamptz not null default clock_timestamp()"
+    },
+    {
+     "name": "created_by",
+     "type": "text not null"
+    }
+   ],
+   "constraints": [
+    "constraint staff_salaries_staff_fkey foreign key (organization_id, staff_id) references public.staff (organization_id, id) on delete cascade",
+    "constraint staff_salaries_amount_positive check (monthly_gross > 0)"
+   ],
+   "create": {
+    "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+    "lines": [
+     87,
+     98
+    ],
+    "migration": 40,
+    "sql": "create table public.staff_salaries (\n  id              uuid primary key default gen_random_uuid(),\n  organization_id uuid not null references public.organizations (id) on delete restrict,\n  staff_id        uuid not null,\n  monthly_gross   numeric(14, 2) not null,   -- NGN, naira with kobo\n  effective_from  date not null,\n  created_at      timestamptz not null default clock_timestamp(),  -- not now(): orders two rows set in one transaction\n  created_by      text not null,             -- Clerk user id of the owner or bursar\n  constraint staff_salaries_staff_fkey foreign key (organization_id, staff_id)\n    references public.staff (organization_id, id) on delete cascade,\n  constraint staff_salaries_amount_positive check (monthly_gross > 0)\n);"
+   },
+   "policies": [
+    {
+     "alters": [],
+     "file": "supabase/migrations/20261201120000_40_staff_pay.sql",
+     "lines": [
+      192,
+      197
+     ],
+     "migration": 40,
+     "name": "staff_salaries: owner, bursar and the staff member can read",
+     "sql": "create policy \"staff_salaries: owner, bursar and the staff member can read\"\n  on public.staff_salaries for select to authenticated\n  using (\n    organization_id in (select private.my_org_ids(array['owner', 'bursar']::public.member_role[]))\n    or staff_id in (select private.my_staff_ids())\n  );",
+     "table": "staff_salaries"
+    }
+   ],
+   "schema": "public",
+   "triggers": []
   },
   "student_parents": {
    "alters": [],

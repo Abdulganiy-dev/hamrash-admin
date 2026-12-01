@@ -7,7 +7,8 @@
 -- Requires migrations 03, 05 (staff_private_details), 07 (student and parent
 -- private details)
 -- and 06 (teachers see only
--- the students they teach; this test gives the teacher no classes).
+-- the students they teach; this test gives the teacher no classes), and 40
+-- (the bursar reads only their own staff private details).
 
 do $test$
 declare
@@ -250,8 +251,9 @@ begin
   v_log := v_log || E'\n' || case when v_n = 3 then 'PASS' else 'FAIL' end || ' 11a3 bursar sees parent private details (for fees) [' || v_n || ']';
   select count(*) into v_n from public.staff;
   v_log := v_log || E'\n' || case when v_n = 3 then 'PASS' else 'FAIL' end || ' 11b bursar reads all staff [' || v_n || ']';
+  -- since migration 40 the bursar reads only their own private details row
   select count(*) into v_n from public.staff_private_details;
-  v_log := v_log || E'\n' || case when v_n = 3 then 'PASS' else 'FAIL' end || ' 11b2 bursar reads all private details [' || v_n || ']';
+  v_log := v_log || E'\n' || case when v_n = 1 then 'PASS' else 'FAIL' end || ' 11b2 bursar reads only their own staff private details [' || v_n || ']';
   begin
     insert into public.staff (organization_id, first_name, last_name) values (v_org, 'Sneaky', 'Hire');
     v_log := v_log || E'\nFAIL 11c bursar added staff';

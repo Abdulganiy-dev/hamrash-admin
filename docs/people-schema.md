@@ -40,7 +40,7 @@ Every employee, teaching and non-teaching. **Everyone in the school can read thi
 The login role (teacher, bursar, principal…) is chosen when the login is issued. It is separate from `job_title`.
 
 ### `staff_private_details`: personal details
-Exactly one row per staff member. It's **created automatically** with the staff record and removed with it, so the app only ever updates it. Only leaders, the bursar, the staff member themselves and platform admins can read it. Only leaders can edit it.
+Exactly one row per staff member. It's **created automatically** with the staff record and removed with it, so the app only ever updates it. Only leaders, the staff member themselves and platform admins can read it (the **bursar** reads only their own row since migration 40; before that they read every row). Only leaders can edit it.
 
 | Column | Notes |
 |--------|-------|
@@ -145,6 +145,53 @@ final dropped = await supabase.rpc('move_student_to_arm', params: {
   'p_student_id': studentId,
   'p_arm_id': armId,
 }) as int;
+```
+
+### Staff pay *(migration 40)*
+Each staff member has a **monthly gross salary in NGN** with the date it starts, and up to **two payout bank accounts**, one primary and one backup. The backup is only kept on file: salary always goes to the primary. Only the **owner** and the **bursar** see or change pay; the staff member reads their own, read-only (Hamrash Staff, "My pay"). The bursar **can't change their own pay**: only the owner does (an owner on the staff list may change their own). Admins, principals, vice principals and Hamrash platform admins have no access. Design: Paper "Flow 09 · Pay" (9.45–9.52).
+
+**`staff_salaries`**: the salary history. Setting a salary always inserts; rows are never updated or deleted.
+
+| Column | Notes |
+|---|---|
+| `monthly_gross` | `numeric(14,2)`, naira with kobo, above 0 and below ₦1bn |
+| `effective_from` | The date it starts. Up to a year ahead |
+| `created_at`, `created_by` | When, and the Clerk id of the owner or bursar who set it |
+
+The salary **in effect** is the row with the latest `effective_from` on or before today (Africa/Lagos); on the same date the newest row wins, so a typo is fixed by setting it again. A row dated after today is the **upcoming** salary.
+
+**`staff_payout_accounts`**: the accounts, on file while `ended_at` is null.
+
+| Column | Notes |
+|---|---|
+| `is_primary` | One primary and at most one backup on file (two deferrable exclusion constraints); a backup always has a primary (deferred constraint trigger) |
+| `bank_code`, `bank_name` | From the app's bank list ([ng-bank-logos](https://github.com/Nigerian-Bank-Logos/ng-bank-logos) `dist/banks_NGN.json`: `bankCode` and `name`). Not a foreign key. `bank_code` can be null (one bank in the list has none) |
+| `account_number` | 10-digit NUBAN (`^[0-9]{10}$`); spaces and dashes are dropped on save |
+| `account_name` | Typed by hand; there is no name lookup |
+| `replaces_id` | On a changed account's new row: the row it replaced |
+| `ended_at`, `ended_by`, `end_reason` | Set when the account is removed (`removed`) or changed (`changed`). Ended rows are kept as history |
+
+Writes go only through these functions (security definer; the tables have no client insert, update or delete grant). Each checks that the caller is the owner or bursar of the staff member's school, refuses a bursar changing their own pay (`42501` "The owner sets your own pay.") and locks that staff member, so two changes to one person's pay run one after the other:
+
+| Function | What it does |
+|---|---|
+| `set_staff_salary(p_staff_id, p_monthly_gross, p_effective_from)` | Adds a salary row |
+| `add_staff_payout_account(p_staff_id, p_bank_code, p_bank_name, p_account_number, p_account_name)` | The first account is the primary, the second the backup; a third is refused |
+| `update_staff_payout_account(p_account_id, p_bank_code, p_bank_name, p_account_number, p_account_name)` | "Change": ends the row as `changed` and adds a new row with the new details in the same role. Returns the **new** row (new id) |
+| `make_staff_payout_account_primary(p_account_id)` | Swaps primary and backup in one transaction; already primary is a no-op |
+| `remove_staff_payout_account(p_account_id)` | Ends the row as `removed`. **Removing the primary while a backup is on file promotes the backup** to primary. Returns the promoted account's id, or null |
+| `get_staff_pay(p_staff_id)` | One jsonb for the Pay card and My pay: `can_edit` (false for the bursar looking at themselves), `salary`, `next_salary`, `salary_history`, `accounts` (primary first), `past_accounts`. Owner, bursar or the staff member themselves; anyone else gets `42501` |
+
+Refusals are readable: `42501` for a caller who isn't the owner or bursar (or another school's staff member or account) and for the bursar's own pay, `22023` for a bad amount, date, bank, account number or name, and `P0001` for a third account, a duplicate account, an account already removed or changed, or the same salary from the same date twice.
+
+**The bursar and staff records.** Every member already reads the staff profile, so the bursar's read-only staff list (`list_staff`, with `member` null on other people's rows) and staff page need nothing new; only leaders can change staff records. Deleting a staff record still cascades to their pay; staff who leave are marked exited, so their pay history stays.
+
+```dart
+final pay = Map<String, dynamic>.from(
+  await supabase.rpc('get_staff_pay', params: {'p_staff_id': staffId}) as Map);
+await supabase.rpc('set_staff_salary', params: {
+  'p_staff_id': staffId, 'p_monthly_gross': 250000, 'p_effective_from': '2026-12-01',
+});
 ```
 
 ### `students`: profile
@@ -292,13 +339,14 @@ If the app leaves `admission_number` or `staff_number` blank, the database fills
 | | Leaders | Bursar | Teacher | Parent | Student | Platform admin |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | **staff** (profile): read | all | all | all | all | all | all |
-| **staff_private_details**: read | all | all | own | — | — | all |
+| **staff_private_details**: read | all | own (since migration 40) | own | — | — | all |
+| **staff_salaries**, **staff_payout_accounts**: read | owner only | all (changes all but their own) | own | — | — | — |
 | **students** (profile): read | all | all | students they teach now **or taught before** | own children | own record | all |
 | **student_private_details**: read | all | — | students they teach **now*** | own children | own record | all |
 | **parents** (profile): read | all | all | parents of students they teach* | self + their children's other parents/guardians | — | all |
 | **parent_private_details**: read | all | all | — | **own only** | — | all |
 | **links**: read | all | all | links of students they teach* | all links of their children | own | all |
-| Add and edit any of the above | ✓ | | | | | |
+| Add and edit any of the above (pay: owner and bursar only, through the pay functions) | ✓ | | | | | |
 | Delete staff, students, parents | owner and admin only | | | | | |
 | Add, edit and remove links | ✓ | | | | | |
 | Issue logins | owner and admin only | | | | | ✓ |
