@@ -22,6 +22,7 @@ class StaffDetailIdentity extends StatelessWidget {
     required this.member,
     required this.access,
     required this.meta,
+    this.showStatus = true,
   });
 
   final StaffMember member;
@@ -29,6 +30,10 @@ class StaffDetailIdentity extends StatelessWidget {
 
   /// "Bursar · Non-teaching".
   final String meta;
+
+  /// False leaves out the login pill, for someone who can't see logins (the
+  /// bursar).
+  final bool showStatus;
 
   static const double avatarSize = 80;
 
@@ -145,8 +150,10 @@ class StaffDetailIdentity extends StatelessWidget {
             color: LightColors.textMuted,
           ),
         ),
-        const SizedBox(height: 10),
-        StaffDetailStatusPill(access: access),
+        if (showStatus) ...[
+          const SizedBox(height: 10),
+          StaffDetailStatusPill(access: access),
+        ],
         const SizedBox(height: 22),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,

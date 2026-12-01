@@ -6,6 +6,7 @@ import 'package:hamrash_admin/api/models/organization_models/organization_member
 import 'package:hamrash_admin/api/models/team/staff_details_changes.dart';
 import 'package:hamrash_admin/api/models/team/staff_member.dart';
 import 'package:hamrash_admin/api/models/team/staff_private_details.dart';
+import 'package:hamrash_admin/api/services/supabase_services/pay_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/supabase_refusal.dart';
 import 'package:hamrash_admin/api/services/supabase_services/team_service.dart';
 import 'package:hamrash_admin/core/widgets/app_cards.dart';
@@ -26,6 +27,8 @@ import 'package:hamrash_admin/views/team/widgets/staff_form_fields.dart';
 import 'package:hamrash_admin/views/team/widgets/staff_info_rows.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+import 'pay_fakes.dart';
 
 /// Only the reads and the one save the page uses are implemented; everything
 /// else would be a real database call, which these tests never make.
@@ -191,11 +194,12 @@ void main() {
     _FakeTeam? team,
   }) async {
     if (tester.view.devicePixelRatio != 1) {
-      tester.view.physicalSize = const Size(390, 1900);
+      tester.view.physicalSize = const Size(390, 2300);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
     }
     locator.registerSingleton<TeamService>(team ?? _FakeTeam(member));
+    locator.registerSingleton<PayService>(FakePayService());
     await tester.pumpWidget(
       MaterialApp(
         home: StaffDetailScreen(
@@ -570,11 +574,14 @@ void main() {
       find.descendant(of: header, matching: find.byType(AppSectionAction)),
       findsOneWidget,
     );
-    expect(tester.getTopRight(action).dx, lessThanOrEqualTo(tester.getTopRight(header).dx));
+    expect(
+      tester.getTopRight(action).dx,
+      lessThanOrEqualTo(tester.getTopRight(header).dx),
+    );
   });
 
   testWidgets('rows are 52 tall inside the 16 gutter cards', (tester) async {
-    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.physicalSize = const Size(390, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pump(tester, _member(login: _login()));
@@ -713,7 +720,7 @@ void main() {
       member,
       editRecord: (staff: member, privateDetails: privates),
     );
-    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.physicalSize = const Size(390, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pump(tester, member, team: service);
@@ -870,7 +877,7 @@ void main() {
       member,
       editRecord: (staff: member, privateDetails: privates),
     );
-    tester.view.physicalSize = const Size(390, 1500);
+    tester.view.physicalSize = const Size(390, 1900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pump(tester, member, team: service);
@@ -901,7 +908,7 @@ void main() {
   testWidgets('marking someone exited asks for confirmation', (tester) async {
     final member = _member(login: _login());
     final service = _FakeTeam(member);
-    tester.view.physicalSize = const Size(390, 1500);
+    tester.view.physicalSize = const Size(390, 1900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pump(tester, member, team: service);
@@ -947,7 +954,7 @@ void main() {
     double width,
     StaffMember member,
   ) async {
-    tester.view.physicalSize = Size(width, 2000);
+    tester.view.physicalSize = Size(width, 2400);
     tester.view.devicePixelRatio = 1;
     tester.view.padding = FakeViewPadding.zero;
     addTearDown(tester.view.reset);
@@ -969,7 +976,7 @@ void main() {
   testWidgets('Change status saves the record status, not the login', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 1900);
+    tester.view.physicalSize = const Size(390, 2300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final member = _member(login: _login());

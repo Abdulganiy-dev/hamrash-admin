@@ -1,6 +1,7 @@
 /// The parts of a school that are run from the More tab, plus [team], which
 /// only carries who may see staff: the People tab's Staff side follows
-/// `accessTo(SchoolArea.team)` and More leaves it out.
+/// `accessTo(SchoolArea.team)` and More leaves it out. Leaders manage staff;
+/// the bursar only reads the list (and staff pay).
 enum SchoolArea {
   academicCalendar('Academic calendar'),
   classes('Classes and arms'),

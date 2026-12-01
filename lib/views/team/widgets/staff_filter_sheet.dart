@@ -19,10 +19,15 @@ class StaffFilterSheet extends StatefulWidget {
     super.key,
     required this.initial,
     this.options = PeopleFilterOptions.empty,
+    this.showLogin = true,
   });
 
   /// The filter the list is showing now.
   final StaffFilter initial;
+
+  /// Leaves out the Login chips, for someone who can't see logins (the
+  /// bursar).
+  final bool showLogin;
 
   /// The subjects and classes the Teaches pickers offer. Without any subject
   /// the Teaches section is left out.
@@ -34,10 +39,15 @@ class StaffFilterSheet extends StatefulWidget {
     BuildContext context, {
     required StaffFilter initial,
     PeopleFilterOptions options = PeopleFilterOptions.empty,
+    bool showLogin = true,
   }) => Navigator.of(context).push<StaffFilter>(
     AppSheetRoute<StaffFilter>(
       size: AppSheetSize.floating,
-      child: StaffFilterSheet(initial: initial, options: options),
+      child: StaffFilterSheet(
+        initial: initial,
+        options: options,
+        showLogin: showLogin,
+      ),
     ),
   );
 
@@ -71,7 +81,10 @@ class _StaffFilterSheetState extends State<StaffFilterSheet> {
   Widget build(BuildContext context) {
     return AppSheet(
       title: 'Filter staff',
-      headerAction: FilterResetAction(enabled: !_draft.isDefault, onPressed: _reset),
+      headerAction: FilterResetAction(
+        enabled: !_draft.isDefault,
+        onPressed: _reset,
+      ),
       bodyPadding: const EdgeInsets.fromLTRB(
         AppSpacing.ml,
         AppSpacing.ml,
@@ -87,15 +100,16 @@ class _StaffFilterSheetState extends State<StaffFilterSheet> {
             onChanged: (value) => _change(_draft.copyWith(search: value)),
           ),
           const SizedBox(height: AppSpacing.lg),
-          FilterSection(
-            title: 'Login',
-            child: FilterChips<StaffLoginFilter>(
-              values: StaffLoginFilter.values,
-              labelOf: (login) => login.label,
-              isSelected: (login) => _draft.login == login,
-              onTap: (login) => _change(_draft.copyWith(login: login)),
+          if (widget.showLogin)
+            FilterSection(
+              title: 'Login',
+              child: FilterChips<StaffLoginFilter>(
+                values: StaffLoginFilter.values,
+                labelOf: (login) => login.label,
+                isSelected: (login) => _draft.login == login,
+                onTap: (login) => _change(_draft.copyWith(login: login)),
+              ),
             ),
-          ),
           FilterSection(
             title: 'Role',
             child: FilterChips<OrganizationMemberRole>(
@@ -123,7 +137,8 @@ class _StaffFilterSheetState extends State<StaffFilterSheet> {
             FilterSection(
               title: 'Teaches',
               child: FilterPickRows(
-                hint: 'Lists each teacher with the classes where they teach it.',
+                hint:
+                    'Lists each teacher with the classes where they teach it.',
                 rows: [
                   FilterPickRow(
                     label: 'Subject',

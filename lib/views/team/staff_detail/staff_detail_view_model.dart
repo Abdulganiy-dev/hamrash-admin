@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:hamrash_admin/api/models/organization_models/member_school.dart';
 import 'package:hamrash_admin/api/models/organization_models/organization_member.dart';
@@ -13,6 +15,7 @@ import 'package:hamrash_admin/api/services/supabase_services/team_service.dart';
 import 'package:hamrash_admin/core/utils/app_date_format.dart';
 import 'package:hamrash_admin/core/widgets/app_alert_dialog.dart';
 import 'package:hamrash_admin/singleton_locator/locator.dart';
+import 'package:hamrash_admin/views/team/pay/staff_pay_view_model.dart';
 import 'package:hamrash_admin/views/team/staff_teaching/teaching_catalog.dart';
 import 'package:hamrash_admin/views/team/widgets/access_card.dart';
 import 'package:hamrash_admin/views/team/widgets/role_picker_sheet.dart';
@@ -21,6 +24,10 @@ import 'package:hamrash_admin/viewModel/base_view_model.dart';
 /// 9.29 – 9.29c · One staff member. Everything about inviting lives here:
 /// no login yet → invite, an unused code → share or cancel, a login → add a
 /// role, suspend, restore, or remove the record.
+///
+/// The owner and the bursar also get a Pay card ([pay], 9.45); the bursar's
+/// page is that card and the Details, read-only (9.51): no teaching,
+/// personal details or access.
 ///
 /// Sheet saves return an error message (null when it worked); confirmed
 /// actions throw [AppAlertError] for [AppConfirmSheet]. The message is the
@@ -32,9 +39,30 @@ class StaffDetailViewModel extends BaseViewModel {
     TeamService? team,
     ClassStructureService? structure,
     SubjectService? subjects,
+    StaffPayViewModel? payViewModel,
   }) : _team = team ?? locator<TeamService>(),
        _structureOverride = structure,
-       _subjectsOverride = subjects;
+       _subjectsOverride = subjects,
+       pay =
+           payViewModel ??
+           (school.canSeePay
+               ? StaffPayViewModel(school: school, staffId: staffId)
+               : null) {
+    pay?.addListener(notifyListeners);
+  }
+
+  /// The Pay card's state. Null for anyone but the owner and the bursar: the
+  /// database refuses everyone else, so it is never read for them.
+  final StaffPayViewModel? pay;
+
+  bool get showPay => pay != null;
+
+  @override
+  void dispose() {
+    pay?.removeListener(notifyListeners);
+    pay?.dispose();
+    super.dispose();
+  }
 
   final MemberSchool school;
   final String staffId;
@@ -103,8 +131,17 @@ class StaffDetailViewModel extends BaseViewModel {
   /// loaded first, so the action waits with the page.
   bool get canSetTeaching => _staff?.staffType == 'teaching';
 
-  /// Teaching staff get a card of where they teach this session.
-  bool get showTeaching => canSetTeaching;
+  /// Teaching staff get a card of where they teach this session. It is for
+  /// leaders: the bursar's page leaves it out.
+  bool get showTeaching => canSetTeaching && school.canRunSetup;
+
+  /// The login's state (the pill under the name) is for leaders, who read
+  /// logins; the bursar's rows carry none.
+  bool get showLoginStatus => school.canRunSetup;
+
+  /// The Employed row reads private details, which only leaders (and the
+  /// person themselves) can read.
+  bool get showEmployment => school.canRunSetup;
 
   /// "2026/27", read with the rows; empty when they have none this session.
   String get teachingSession {
@@ -397,6 +434,9 @@ class StaffDetailViewModel extends BaseViewModel {
   Future<void> load() async {
     _error = null;
     notifyListeners();
+    // The card has its own loading and error state; the page doesn't wait
+    // for it.
+    unawaited(pay?.load());
     try {
       await _fetch();
     } catch (error, stackTrace) {
@@ -414,9 +454,11 @@ class StaffDetailViewModel extends BaseViewModel {
   /// Pull to refresh: keeps the page and rethrows for the error toast.
   Future<void> refresh() async {
     teachingCatalog.invalidate();
+    final payRefresh = pay?.refresh();
     try {
       await _fetch();
       _error = null;
+      await payRefresh;
     } catch (error, stackTrace) {
       await handleError(
         error,
@@ -488,7 +530,7 @@ class StaffDetailViewModel extends BaseViewModel {
   /// background as soon as the page has loaded, so the sheet opens the moment
   /// the button is tapped instead of after a network round trip.
   void prefetchEditDetails() {
-    if (_editRecord != null || _editPrefetch != null) return;
+    if (!canEditDetails || _editRecord != null || _editPrefetch != null) return;
     _editPrefetch = _readEditRecord().whenComplete(() => _editPrefetch = null);
   }
 
@@ -646,6 +688,7 @@ class StaffDetailViewModel extends BaseViewModel {
 
   Future<void> _fetch() async {
     _staff = await _team.getStaff(staffId);
+    pay?.staffName = _staff!.fullName;
     // The cached edit record is stale once the page data changes.
     _editRecord = null;
     prefetchEditDetails();
@@ -656,7 +699,7 @@ class StaffDetailViewModel extends BaseViewModel {
   /// subjects in the current session. The session is joined inside each, so
   /// neither waits on the other or on a session read.
   Future<void> _fetchTeaching() async {
-    if (!canSetTeaching) return;
+    if (!showTeaching) return;
     try {
       final structure = _structureOverride ?? locator<ClassStructureService>();
       final subjects = _subjectsOverride ?? locator<SubjectService>();

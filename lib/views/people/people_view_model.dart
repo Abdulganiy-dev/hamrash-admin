@@ -12,8 +12,8 @@ enum PeopleSide { students, staff }
 /// Students. It owns both lists' view models so the app bar can follow the
 /// side that is showing, and re-notifies when either changes.
 ///
-/// Staff are for leaders only: someone who can't see the team (the bursar)
-/// gets Students alone, with no switch.
+/// Leaders and the bursar get the Staff side (the bursar's is read-only,
+/// 9.3d); anyone who can't see the team gets Students alone, with no switch.
 class PeopleViewModel extends BaseViewModel {
   PeopleViewModel({
     required this.school,

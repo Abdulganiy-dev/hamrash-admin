@@ -81,6 +81,7 @@ class TeamScreen extends StatelessWidget {
       context,
       initial: model.filter,
       options: options,
+      showLogin: model.showsLogin,
     );
     if (next != null) await model.applyFilter(next);
   }
@@ -206,6 +207,7 @@ class _ListState extends State<_List> {
               child: StaffListCard(
                 staff: model.staff,
                 subtitleFor: model.subtitleFor,
+                showLogin: model.showsLogin,
                 onOpen: (person) =>
                     TeamScreen.openStaff(context, model, person.id),
               ),

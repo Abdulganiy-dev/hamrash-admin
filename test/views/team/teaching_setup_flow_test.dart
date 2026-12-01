@@ -9,6 +9,7 @@ import 'package:hamrash_admin/api/models/team/staff_member.dart';
 import 'package:hamrash_admin/api/models/team/teaching.dart';
 import 'package:hamrash_admin/api/services/supabase_services/class_structure_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/subject_service.dart';
+import 'package:hamrash_admin/api/services/supabase_services/pay_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/team_service.dart';
 import 'package:hamrash_admin/core/widgets/app_cards.dart';
 import 'package:hamrash_admin/core/widgets/app_icons.dart';
@@ -16,6 +17,8 @@ import 'package:hamrash_admin/core/widgets/button/app_button_variants.dart';
 import 'package:hamrash_admin/core/widgets/pickers/app_picker_field.dart';
 import 'package:hamrash_admin/singleton_locator/locator.dart';
 import 'package:hamrash_admin/views/team/staff_detail/staff_detail_screen.dart';
+
+import 'pay_fakes.dart';
 
 class _FakeTeam implements TeamService {
   _FakeTeam(this.member);
@@ -205,10 +208,11 @@ void main() {
   tearDown(locator.reset);
 
   Future<void> pump(WidgetTester tester, StaffMember member) async {
-    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.physicalSize = const Size(390, 2100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     locator.registerSingleton<TeamService>(_FakeTeam(member));
+    locator.registerSingleton<PayService>(FakePayService());
     await tester.pumpWidget(
       MaterialApp(
         home: StaffDetailScreen(school: _school(), staffId: member.id),

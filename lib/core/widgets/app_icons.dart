@@ -10,6 +10,7 @@ abstract final class AppIcons {
   static const activity = LucideIcons.activity;
   static const arrowLeftRight = LucideIcons.arrowLeftRight;
   static const award = LucideIcons.award;
+  static const banknote = LucideIcons.banknote;
   static const bell = LucideIcons.bell;
   static const briefcase = LucideIcons.briefcase;
   static const bookOpen = LucideIcons.bookOpen;
@@ -43,6 +44,7 @@ abstract final class AppIcons {
   static const house = LucideIcons.house;
   static const image = LucideIcons.image;
   static const info = LucideIcons.info;
+  static const landmark = LucideIcons.landmark;
   static const layers = LucideIcons.layers;
   static const layoutGrid = LucideIcons.layoutGrid;
   static const lock = LucideIcons.lock;
@@ -64,6 +66,7 @@ abstract final class AppIcons {
   static const shieldPlus = LucideIcons.shieldPlus;
   static const slidersHorizontal = LucideIcons.slidersHorizontal;
   static const smartphone = LucideIcons.smartphone;
+  static const star = LucideIcons.star;
   static const timer = LucideIcons.timer;
   static const toggleLeft = LucideIcons.toggleLeft;
   static const toggleRight = LucideIcons.toggleRight;

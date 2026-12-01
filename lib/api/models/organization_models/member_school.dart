@@ -41,6 +41,15 @@ class MemberSchool {
   /// Only the owner edits and confirms the school's details.
   bool get canEditSchool => roles.contains(OrganizationMemberRole.owner);
 
+  /// The bursar looks after fees, records and staff pay.
+  bool get isBursar => roles.contains(OrganizationMemberRole.bursar);
+
+  /// Only the owner and the bursar see or change staff pay; the database
+  /// refuses everyone else, so the Pay card is left out for them. (Whether
+  /// they may *change* a given person's pay is the database's answer, see
+  /// `StaffPay.canEdit`: the bursar can't change their own.)
+  bool get canSeePay => canEditSchool || isBursar;
+
   /// Owners and admins invite any role except owner; principals and VPs
   /// invite up to their own level (principal, VP, bursar, teacher, staff).
   bool get canInviteAdmins =>
@@ -66,14 +75,18 @@ class MemberSchool {
   /// Mirrors the database's row-level rules:
   /// - calendar, classes, subjects and grading: every member reads them,
   ///   school leaders change them;
-  /// - the team: only leaders can see other members (bursars see themselves);
+  /// - the team: leaders manage it, the bursar reads the staff list (pay is
+  ///   theirs to see) and nobody else sees it;
   /// - school details: everyone reads them, only the owner changes them.
   AreaAccess accessTo(SchoolArea area) => switch (area) {
     SchoolArea.academicCalendar ||
     SchoolArea.classes ||
     SchoolArea.subjects ||
     SchoolArea.grading => canRunSetup ? AreaAccess.manage : AreaAccess.view,
-    SchoolArea.team => canRunSetup ? AreaAccess.manage : AreaAccess.none,
+    SchoolArea.team =>
+      canRunSetup
+          ? AreaAccess.manage
+          : (isBursar ? AreaAccess.view : AreaAccess.none),
     SchoolArea.schoolDetails =>
       canEditSchool ? AreaAccess.manage : AreaAccess.view,
   };

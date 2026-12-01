@@ -23,7 +23,11 @@ class StaffListCard extends StatelessWidget {
     required this.staff,
     required this.subtitleFor,
     required this.onOpen,
+    this.showLogin = true,
   });
+
+  /// False hides each row's login pill (the bursar can't see logins).
+  final bool showLogin;
 
   final List<StaffMember> staff;
   final String Function(StaffMember person) subtitleFor;
@@ -46,6 +50,7 @@ class StaffListCard extends StatelessWidget {
               _StaffRow(
                 person: person,
                 subtitle: subtitleFor(person),
+                showLogin: showLogin,
                 onTap: () => onOpen(person),
               ),
             ],
@@ -68,18 +73,22 @@ class _StaffRow extends StatelessWidget {
   const _StaffRow({
     required this.person,
     required this.subtitle,
+    required this.showLogin,
     required this.onTap,
   });
 
   final StaffMember person;
   final String subtitle;
+  final bool showLogin;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '${person.fullName}. $subtitle. ${person.access.label}.',
+      label: showLogin
+          ? '${person.fullName}. $subtitle. ${person.access.label}.'
+          : '${person.fullName}. $subtitle.',
       excludeSemantics: true,
       // The app's bouncy press (with its light haptic); a wide row only dips
       // a little, like other large surfaces.
@@ -124,8 +133,10 @@ class _StaffRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.ms),
-              StaffStatusPill(access: person.access, onList: true),
-              const SizedBox(width: AppSpacing.sm),
+              if (showLogin) ...[
+                StaffStatusPill(access: person.access, onList: true),
+                const SizedBox(width: AppSpacing.sm),
+              ],
               const AppIcon(
                 AppIcons.chevronRight,
                 size: 18,

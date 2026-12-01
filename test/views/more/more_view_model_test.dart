@@ -59,12 +59,12 @@ void main() {
       }
     });
 
-    test("bursars view setup areas and don't see the team", () {
+    test('bursars view setup areas and read the team (no managing)', () {
       final bursar = _school(OrganizationMemberRole.bursar);
       expect(bursar.accessTo(SchoolArea.academicCalendar), AreaAccess.view);
       expect(bursar.accessTo(SchoolArea.grading), AreaAccess.view);
       expect(bursar.accessTo(SchoolArea.schoolDetails), AreaAccess.view);
-      expect(bursar.accessTo(SchoolArea.team), AreaAccess.none);
+      expect(bursar.accessTo(SchoolArea.team), AreaAccess.view);
     });
   });
 

@@ -5,12 +5,15 @@ import 'package:hamrash_admin/api/models/organization_models/member_school.dart'
 import 'package:hamrash_admin/api/models/organization_models/organization.dart';
 import 'package:hamrash_admin/api/models/organization_models/organization_member.dart';
 import 'package:hamrash_admin/api/models/team/staff_member.dart';
+import 'package:hamrash_admin/api/services/supabase_services/pay_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/team_service.dart';
 import 'package:hamrash_admin/core/widgets/app_icons.dart';
 import 'package:hamrash_admin/core/widgets/button/app_button_variants.dart';
 import 'package:hamrash_admin/singleton_locator/locator.dart';
 import 'package:hamrash_admin/views/team/staff_detail/staff_detail_screen.dart';
 import 'package:hamrash_admin/views/team/widgets/staff_invite_code_field.dart';
+
+import 'pay_fakes.dart';
 
 class _FakeTeam implements TeamService {
   _FakeTeam(this.member);
@@ -61,11 +64,12 @@ final _school = MemberSchool(
 void main() {
   setUp(() {
     locator.registerSingleton<TeamService>(_FakeTeam(_member));
+    locator.registerSingleton<PayService>(FakePayService());
     addTearDown(locator.reset);
   });
 
   Future<void> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 1800);
+    tester.view.physicalSize = const Size(390, 2300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(

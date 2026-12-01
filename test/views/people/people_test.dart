@@ -6,6 +6,7 @@ import 'package:hamrash_admin/api/models/class_structure/class_structure.dart';
 import 'package:hamrash_admin/api/models/organization_models/member_school.dart';
 import 'package:hamrash_admin/api/models/organization_models/organization.dart';
 import 'package:hamrash_admin/api/models/organization_models/organization_member.dart';
+import 'package:hamrash_admin/api/models/organization_models/school_area.dart';
 import 'package:hamrash_admin/api/models/students/student_filter.dart';
 import 'package:hamrash_admin/api/models/students/student_summary.dart';
 import 'package:hamrash_admin/api/models/team/staff_filter.dart';
@@ -518,7 +519,7 @@ void main() {
           students: _Students([]),
           structure: _Structure(),
         ),
-        team: school.canRunSetup
+        team: school.accessTo(SchoolArea.team).isVisible
             ? TeamViewModel(school: school, team: team ?? _Team([_staff()]))
             : null,
       );
@@ -542,8 +543,21 @@ void main() {
       model.dispose();
     });
 
-    test('a bursar gets Students only', () {
-      final model = build(OrganizationMemberRole.bursar);
+    test('a bursar gets both sides, Staff read-only', () {
+      final team = _Team([_staff()]);
+      final model = build(OrganizationMemberRole.bursar, team: team);
+
+      expect(model.showStaffSide, isTrue);
+      model.select(PeopleSide.staff);
+      expect(model.side, PeopleSide.staff);
+      expect(team.reads, 1);
+      expect(model.team!.canAdd, isFalse);
+      expect(model.team!.showsLogin, isFalse);
+      model.dispose();
+    });
+
+    test('someone who is not a leader or the bursar gets Students only', () {
+      final model = build(OrganizationMemberRole.teacher);
 
       expect(model.showStaffSide, isFalse);
       model.select(PeopleSide.staff);
@@ -567,7 +581,7 @@ void main() {
           students: _Students([...students]),
           structure: _Structure(),
         ),
-        team: school.canRunSetup
+        team: school.accessTo(SchoolArea.team).isVisible
             ? TeamViewModel(school: school, team: _Team([_staff()]))
             : null,
       );
@@ -609,10 +623,35 @@ void main() {
       expect(find.textContaining('Teacher'), findsWidgets);
     });
 
-    testWidgets('a bursar sees Students with no switch', (tester) async {
+    testWidgets('a bursar gets the switch and reads Staff without adding', (
+      tester,
+    ) async {
       await pump(
         tester,
         OrganizationMemberRole.bursar,
+        students: [_student('1', 'Ada', armId: 'a', arm: 'JSS 1A')],
+      );
+
+      expect(find.byType(AppSegmentedControl<PeopleSide>), findsOneWidget);
+      expect(find.text('Ada Okafor'), findsOneWidget);
+      expect(find.bySemanticsLabel('Add student'), findsNothing);
+
+      await tester.tap(find.text('Staff'));
+      await tester.pumpAndSettle();
+
+      // The list, with the job title and no login pill (a bursar can't see
+      // logins), the filter but no add button.
+      expect(find.text('Ngozi Eze'), findsOneWidget);
+      expect(find.text('Teacher'), findsOneWidget);
+      expect(find.text('Not on app'), findsNothing);
+      expect(find.bySemanticsLabel('Filter staff'), findsOneWidget);
+      expect(find.bySemanticsLabel('Add staff member'), findsNothing);
+    });
+
+    testWidgets('a teacher sees Students with no switch', (tester) async {
+      await pump(
+        tester,
+        OrganizationMemberRole.teacher,
         students: [_student('1', 'Ada', armId: 'a', arm: 'JSS 1A')],
       );
 

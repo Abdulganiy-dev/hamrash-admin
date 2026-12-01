@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:get_it/get_it.dart';
 import 'package:hamrash_admin/api/api_setup/api_client.dart';
+import 'package:hamrash_admin/api/services/bank_services/bank_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/organization_member_service.dart';
+import 'package:hamrash_admin/api/services/supabase_services/pay_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/school_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/academic_calendar_service.dart';
 import 'package:hamrash_admin/api/services/supabase_services/class_structure_service.dart';
@@ -69,6 +71,13 @@ void setupLocator() {
   locator.registerLazySingleton<TeamService>(
     () => TeamService(locator<SupabaseClient>()),
   );
+
+  locator.registerLazySingleton<PayService>(
+    () => PayService(locator<SupabaseClient>()),
+  );
+
+  // The bank list is downloaded once and kept for the session.
+  locator.registerLazySingleton<BankService>(() => BankService());
 
   locator.registerLazySingleton<StudentService>(
     () => StudentService(locator<SupabaseClient>()),

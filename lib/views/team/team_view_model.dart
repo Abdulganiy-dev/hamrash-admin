@@ -62,6 +62,11 @@ class TeamViewModel extends BaseViewModel {
   bool get ready => _loadedOnce && _error == null;
   bool get canAdd => school.canRunSetup;
 
+  /// Whether each person's login (On app, Code ready, …) is shown and can be
+  /// filtered. Only leaders read other people's logins: for anyone else the
+  /// database returns none, which would read as "Not on app" for everyone.
+  bool get showsLogin => school.canRunSetup;
+
   /// Something was saved, so the page that opened this one should reload.
   bool get changed => _changed;
 
@@ -96,6 +101,11 @@ class TeamViewModel extends BaseViewModel {
   }
 
   String _subtitleFor(StaffMember person) {
+    if (!showsLogin) {
+      // "Bursar", "Maths Teacher": the job title, no login to speak of.
+      final title = person.jobTitle?.trim() ?? '';
+      return title.isEmpty ? person.rolesLabel : title;
+    }
     final login = person.login;
     final role = person.rolesLabel;
     if (login == null) {

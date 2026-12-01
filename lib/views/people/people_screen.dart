@@ -23,7 +23,8 @@ import 'package:stacked/stacked.dart';
 /// 9.1 – 9.4a · The People tab. A Students | Staff switch sits under the
 /// title and opens on Students; the app bar's filter and add buttons follow
 /// the side that is showing. Staff are the old Staffs page, moved here from
-/// More. Someone who can't see the team (the bursar) gets Students only.
+/// More. The bursar gets both sides, Staff read-only; anyone who can't see
+/// the team gets Students only.
 class PeopleScreen extends StatelessWidget {
   const PeopleScreen({super.key, required this.school, this.viewModel});
 

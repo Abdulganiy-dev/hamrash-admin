@@ -24,6 +24,7 @@ import 'package:hamrash_admin/core/widgets/default_scaffold.dart';
 import 'package:hamrash_admin/core/widgets/load_error_view.dart';
 import 'package:hamrash_admin/core/widgets/person_detail_skeleton.dart';
 import 'package:hamrash_admin/services/navigation_service.dart';
+import 'package:hamrash_admin/views/team/pay/widgets/staff_pay_section.dart';
 import 'package:hamrash_admin/views/team/staff_detail/staff_detail_view_model.dart';
 import 'package:hamrash_admin/views/team/staff_teaching/teaching_setup_view_model.dart';
 import 'package:hamrash_admin/views/team/staff_teaching/widgets/teaching_setup_sheet.dart';
@@ -128,6 +129,7 @@ class _Content extends StatelessWidget {
       if (model.showTeaching) _teaching(context),
       _details(context),
       if (model.showPersonal) _personal(),
+      if (model.showPay) StaffPaySection(model: model.pay!),
       if (model.showAccess) _access(context),
     ];
 
@@ -144,6 +146,7 @@ class _Content extends StatelessWidget {
           member: _member,
           access: model.access,
           meta: model.identityMeta,
+          showStatus: model.showLoginStatus,
         ),
         // One slot for whatever the login allows next: the invite, the unused
         // code, or nothing. One slot means the change morphs instead of
@@ -225,11 +228,12 @@ class _Content extends StatelessWidget {
         label: 'Status',
         value: model.statusLabel,
       ),
-      StaffInfoRow(
-        icon: AppIcons.calendar,
-        label: 'Employed',
-        value: model.employmentDateLabel,
-      ),
+      if (model.showEmployment)
+        StaffInfoRow(
+          icon: AppIcons.calendar,
+          label: 'Employed',
+          value: model.employmentDateLabel,
+        ),
       StaffInfoRow(
         icon: AppIcons.phone,
         label: 'Phone',
